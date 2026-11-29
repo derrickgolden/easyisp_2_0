@@ -61,10 +61,10 @@ class SendLicensePaymentReminders extends Command
                 number_format((float) $bill->total_amount, 2)
             ))->implode("\n");
             $body = sprintf(
-                "Hello,\n\nOur records show that your organization, %s, has unpaid license bill(s):\n%s\n\n"
-                ."Outstanding balance: %s\n\n"
-                .'Please sign in to your account and complete payment. We will continue sending this reminder '
-                ."daily until all outstanding license bills are paid.\n",
+                "Hello,\n\nYour organization, %s, has the following outstanding license bill(s):\n%s\n\n"
+                ."Total outstanding balance: %s\n\n"
+                ."Please make payment through \"SEND MONEY\" to 0714475702.\n"
+                ."Payment is due by the 5th of each month at 9:00 AM.\n",
                 $organization->name,
                 $billLines,
                 number_format($outstandingAmount, 2)
