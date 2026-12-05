@@ -10,6 +10,7 @@ import TableScrollModal from '../components/modals/TableScrollModal';
 import BulkSmsModal from '../components/modals/BulkSmsModal';
 import { toast } from 'sonner';
 import { usePermissions } from '../hooks/usePermissions';
+import { BulkExpiryDateModal } from '../components/modals/BulkExpiryDateModal';
 
 export const PPPoECustomersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -41,6 +42,7 @@ export const PPPoECustomersPage: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOMERS) || '[]'));
   const [sites, setSites] = useState<Site[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.SITES) || '[]'));
   const [isBulkSmsOpen, setIsBulkSmsOpen] = useState(false);
+  const [isBulkExpiryDateOpen, setIsBulkExpiryDateOpen] = useState(false);
   const { can } = usePermissions();
 
   // Upload state
@@ -576,10 +578,6 @@ export const PPPoECustomersPage: React.FC = () => {
     document.body.removeChild(link);
   };
 
-  const handleBulkSms = () => {
-    setIsBulkSmsOpen(true);
-  };
-
   const handleDeleteAllCustomers = async () => {
     setIsDeletingAll(true);
     setDeleteAllProgress(0);
@@ -740,12 +738,21 @@ export const PPPoECustomersPage: React.FC = () => {
               <button 
                 title="Send Bulk SMS"
                 className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-all"
-                onClick={handleBulkSms}
+                onClick={() => setIsBulkSmsOpen(true)}
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" /></svg>
               </button>
             )}
             <div className="w-px h-4 bg-slate-300 dark:bg-slate-600 mx-1" />
+            {can('change-bulk-expiry-date') && (
+              <button 
+                title="Change Bulk Expiry Date"
+                className="p-2 hover:bg-white dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-all"
+                onClick={() => setIsBulkExpiryDateOpen(true)}
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+              </button>
+            )}
             {can('delete-customers') && (
               <button 
                 title="Delete All Customers"
@@ -1031,6 +1038,18 @@ export const PPPoECustomersPage: React.FC = () => {
         sites={sites}
       />
 
+      <BulkExpiryDateModal
+        isBulkExpiryDateOpen={isBulkExpiryDateOpen}
+        setIsBulkExpiryDateOpen={setIsBulkExpiryDateOpen}
+        filteredCustomers={filteredCustomers}
+        totalCustomers={customers.length}
+        activeFilters={filters}
+        packages={packages}
+        sites={sites}
+        onSuccess={fetchCustomers}
+      />
+
+      {/* Import customers */}
       <Modal
         isOpen={isUploadConfigModalOpen}
         onClose={() => {

@@ -47,6 +47,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'download-customer-data', 'description' => 'Download customer data and usage history', 'group' => 'crm'],
             ['name' => 'stk-push', 'description' => 'Initiate mobile money payment requests', 'group' => 'crm'],
             ['name' => 'change-expiry', 'description' => 'Manually change customer subscription expiry and extension dates', 'group' => 'crm'],
+            ['name' => 'change-bulk-expiry-date', 'description' => 'Bulk update expiry dates for filtered customers', 'group' => 'crm'],
             ['name' => 'manage-subscriptions', 'description' => 'Pause, resume and cancel customer subscriptions', 'group' => 'crm'],
             ['name' => 'change-packages', 'description' => 'Manually change customer service packages', 'group' => 'crm'],
             ['name' => 'adjust-balances', 'description' => 'Manually adjust customer account balances', 'group' => 'crm'],

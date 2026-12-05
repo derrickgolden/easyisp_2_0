@@ -269,6 +269,14 @@ export const customersApi = {
     return response.data;
   },
 
+  bulkUpdateExpiry: async (customerIds: string[], hours: number) => {
+    const response = await axiosInstance.post('/customers/bulk-expiry', {
+      customer_ids: customerIds,
+      hours,
+    });
+    return response.data;
+  },
+
   delete: async (id: string) => {
     const response = await retryOnRateLimit(() => axiosInstance.delete(`/customers/${id}`), {
       maxAttempts: 4,
@@ -923,6 +931,60 @@ export const organizationApi = {
   },
   createPaymentGateway: async (data: any) => {
     const response = await axiosInstance.post('/organization/payment-gateways', data);
+    return response.data;
+  },
+};
+
+export interface OltListItem {
+  id: string;
+  name: string;
+  model: string | null;
+  ip_address: string | null;
+  status: string | null;
+  uptime: string | null;
+  env_temp: string | null;
+  voltage: number | null;
+  voltage_read_at: string | null;
+  power_state: string | null;
+}
+
+export interface OltListResponse {
+  provider: 'easytech' | 'smartolt';
+  olts: OltListItem[];
+}
+
+export const oltApi = {
+  getAll: async (): Promise<OltListResponse> => {
+    const response = await axiosInstance.get<OltListResponse>('/olts');
+    return response.data;
+  },
+};
+
+export interface OnuListItem {
+  id: string;
+  external_id: string | null;
+  serial_number: string | null;
+  name: string;
+  olt_id: string | null;
+  board: string | null;
+  port: string | null;
+  onu_number: string | null;
+  zone_id: string | null;
+  address: string | null;
+  contact: string | null;
+  odb_id: string | null;
+  status: string | null;
+  last_status_change: string | null;
+}
+
+export interface OnuListResponse {
+  provider: 'easytech' | 'smartolt';
+  onus: OnuListItem[];
+}
+
+export const onuApi = {
+  getAll: async (): Promise<OnuListResponse> => {
+    const response = await axiosInstance.get<OnuListResponse>('/onus');
     return response.data;
   },
 };

@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\HotspotDashboardController;
 use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\MikrotikController;
+use App\Http\Controllers\Api\OltController;
 use App\Http\Controllers\Api\PortalContextController;
 use App\Http\Controllers\Api\PosUserStatusController;
 use App\Http\Controllers\Api\Payments\DarajaHotspotController;
@@ -178,6 +179,8 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     Route::get('/mikrotik/user-traffic', [MikrotikController::class, 'getUserTraffic']);
     
     // Organization routes
+    Route::get('/olts', [OltController::class, 'index'])->middleware('throttle:30,1');
+    Route::get('/onus', [OltController::class, 'onus'])->middleware('throttle:30,1');
     Route::get('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'index']);
     Route::post('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'store']);
     Route::get('/organization/license-billing', [OrganizationController::class, 'licenseBilling']);
@@ -213,6 +216,7 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     // pppoe
     Route::get('/customers/organization', [CustomerController::class, 'getByOrganization']);
     Route::get('/customers/{id}/with-relations', [CustomerController::class, 'showWithRelations']);
+    Route::post('/customers/bulk-expiry', [CustomerController::class, 'bulkUpdateExpiry']);
     Route::post('/customers/{customer}/pause-subscription', [CustomerController::class, 'pauseSubscription']);
     Route::post('/customers/{customer}/resume-subscription', [CustomerController::class, 'resumeSubscription']);
     Route::apiResource('/customers', CustomerController::class);

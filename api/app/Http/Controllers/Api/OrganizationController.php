@@ -31,7 +31,9 @@ class OrganizationController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
 
-        return response()->json($organizations);
+        return response()->json(
+            $organizations->map(fn (Organization $organization) => $this->organizationPayload($organization))
+        );
     }
 
     public function store(Request $request)
@@ -68,14 +70,14 @@ class OrganizationController extends Controller
 
         return response()->json([
             'message' => 'Organization created successfully',
-            'organization' => $organization,
+            'organization' => $this->organizationPayload($organization),
         ], 201);
     }
 
     public function index(Request $request)
     {
         $organization = $request->user()->organization;
-        return response()->json($organization);
+        return response()->json($this->organizationPayload($organization));
     }
 
     public function licenseBilling(Request $request)
@@ -131,7 +133,7 @@ class OrganizationController extends Controller
             $newSettings = $request->input('settings');
             
             // Deep merge: combine existing and new settings
-            $mergedSettings = array_merge($existingSettings, $newSettings);
+            $mergedSettings = $this->mergeSettingsPreservingOltSecrets($existingSettings, $newSettings);
             
             // Update with merged settings
             $organization->update([
@@ -149,7 +151,7 @@ class OrganizationController extends Controller
 
         return response()->json([
             'message' => 'Organization updated successfully',
-            'organization' => $organization,
+            'organization' => $this->organizationPayload($organization),
         ]);
     }
 
@@ -184,7 +186,7 @@ class OrganizationController extends Controller
         if (!$organization) {
             return response()->json(['message' => 'Organization not found'], 404);
         }
-        return response()->json($organization);
+        return response()->json($this->organizationPayload($organization));
     }
 
     public function licenseBillingById($id)
@@ -291,7 +293,7 @@ class OrganizationController extends Controller
         if ($request->has('settings')) {
             $existingSettings = $organization->settings ?? [];
             $newSettings = $request->input('settings');
-            $mergedSettings = array_merge($existingSettings, $newSettings);
+            $mergedSettings = $this->mergeSettingsPreservingOltSecrets($existingSettings, $newSettings);
 
             $organization->update([
                 'name' => $request->input('name', $organization->name),
@@ -307,7 +309,7 @@ class OrganizationController extends Controller
 
         return response()->json([
             'message' => 'Organization updated successfully',
-            'organization' => $organization,
+            'organization' => $this->organizationPayload($organization),
         ]);
     }
 
@@ -353,5 +355,50 @@ class OrganizationController extends Controller
                 'message' => 'Failed to upload logo: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    private function mergeSettingsPreservingOltSecrets(array $existingSettings, array $newSettings): array
+    {
+        $existingOltSettings = $existingSettings['olt-gateway'] ?? [];
+        $newOltSettings = $newSettings['olt-gateway'] ?? null;
+
+        if (is_array($newOltSettings)) {
+            foreach (['olt_password', 'smartolt_api_token'] as $secretKey) {
+                if (
+                    ! array_key_exists($secretKey, $newOltSettings)
+                    || $newOltSettings[$secretKey] === null
+                    || $newOltSettings[$secretKey] === ''
+                ) {
+                    unset($newOltSettings[$secretKey]);
+                }
+            }
+
+            $newSettings['olt-gateway'] = array_merge(
+                is_array($existingOltSettings) ? $existingOltSettings : [],
+                $newOltSettings
+            );
+        }
+
+        return array_merge($existingSettings, $newSettings);
+    }
+
+    private function organizationPayload(Organization $organization): array
+    {
+        $payload = $organization->toArray();
+        $oltSettings = data_get($payload, 'settings.olt-gateway');
+
+        if (is_array($oltSettings)) {
+            foreach ([
+                'olt_password' => 'olt_password_configured',
+                'smartolt_api_token' => 'smartolt_api_token_configured',
+            ] as $secretKey => $statusKey) {
+                $oltSettings[$statusKey] = ! empty($oltSettings[$secretKey]);
+                unset($oltSettings[$secretKey]);
+            }
+
+            $payload['settings']['olt-gateway'] = $oltSettings;
+        }
+
+        return $payload;
     }
 }

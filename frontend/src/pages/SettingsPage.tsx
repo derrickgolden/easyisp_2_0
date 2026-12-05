@@ -30,6 +30,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
     business_logo: ''
   });
 
+  const [oltForm, setOltForm] = useState({
+    provider: 'easytech',
+    olt_ip: '',
+    olt_username: '',
+    olt_password: '',
+    smartolt_api_url: '',
+    smartolt_api_token: ''
+  });
+  const [oltCredentialsConfigured, setOltCredentialsConfigured] = useState({
+    easytechPassword: false,
+    smartoltToken: false
+  });
+
   // --- SMS GATEWAY ---
   const [smsForm, setSmsForm] = useState({
     provider: '',
@@ -75,6 +88,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
     switch (mode) {
       case 'general':
         return generalForm;
+      case 'olt-gateway':
+        return oltForm;
       case 'sms-gateway':
         return smsForm;
       case 'whatsapp-gateway':
@@ -92,6 +107,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
       try {
         const response = await organizationApi.get();
         const orgSettings = response?.settings || {};
+        const oltSettings = orgSettings['olt-gateway'] || {};
         const generalSettings = orgSettings.general || {};
         const smsSettings = orgSettings['sms-gateway'] || {};
         const whatsappSettings = orgSettings['whatsapp-gateway'] || {};
@@ -105,6 +121,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
           ...generalSettings,
           acronym: response?.acronym || generalSettings.acronym || prev.acronym
         }));
+
+        const {
+          olt_password_configured,
+          smartolt_api_token_configured,
+          ...savedOltSettings
+        } = oltSettings;
+        setOltForm(prev => ({
+          ...prev,
+          ...savedOltSettings,
+          olt_password: '',
+          smartolt_api_token: ''
+        }));
+        setOltCredentialsConfigured({
+          easytechPassword: Boolean(olt_password_configured),
+          smartoltToken: Boolean(smartolt_api_token_configured)
+        });
 
         setSmsForm(prev => ({
           ...prev,
@@ -298,6 +330,96 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
       case 'licence': return ( <LicenceCard orgSettings={orgSettings} /> );
 
       case 'payment-gateway': return ( <PaymentGatewayCard onSave={onSave} /> );
+
+      case 'olt-gateway':
+        return (
+          <div className="space-y-6">
+            <Card title="OLT Gateway">
+              <div className="space-y-6">
+                <div className="max-w-xl space-y-2">
+                  <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Gateway Provider</label>
+                  <select
+                    value={oltForm.provider}
+                    onChange={e => setOltForm({ ...oltForm, provider: e.target.value })}
+                    className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-gray-600 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white font-bold"
+                  >
+                    <option value="easytech">EasyTech Software</option>
+                    <option value="smartolt">Smart OLT API</option>
+                  </select>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 ml-1">
+                    Choose the system used to connect to and manage your OLT.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {oltForm.provider === 'easytech' ? (
+                    <>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">OLT IP Address or Hostname</label>
+                        <input
+                          type="text"
+                          required
+                          value={oltForm.olt_ip}
+                          onChange={e => setOltForm({ ...oltForm, olt_ip: e.target.value })}
+                          placeholder="e.g. 192.168.1.1"
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white text-sm"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">EasyTech Username</label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={oltForm.olt_username}
+                          onChange={e => setOltForm({ ...oltForm, olt_username: e.target.value })}
+                          placeholder="OLT management username"
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white text-sm"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">EasyTech Password</label>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          value={oltForm.olt_password}
+                          onChange={e => setOltForm({ ...oltForm, olt_password: e.target.value })}
+                          placeholder={oltCredentialsConfigured.easytechPassword ? 'Leave blank to keep saved password' : 'OLT management password'}
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white font-mono text-sm"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Smart OLT API URL</label>
+                        <input
+                          type="url"
+                          required
+                          value={oltForm.smartolt_api_url}
+                          onChange={e => setOltForm({ ...oltForm, smartolt_api_url: e.target.value })}
+                          placeholder="https://your-account.smartolt.com"
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white text-sm"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Smart OLT API Token</label>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          value={oltForm.smartolt_api_token}
+                          onChange={e => setOltForm({ ...oltForm, smartolt_api_token: e.target.value })}
+                          placeholder={oltCredentialsConfigured.smartoltToken ? 'Leave blank to keep saved token' : 'API token from Smart OLT'}
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white font-mono text-sm"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </Card>
+          </div>
+        );
 
       case 'sms-gateway':
         return (

@@ -19,6 +19,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { LeadsPage } from './pages/LeadsPage';
 import { TicketsPage } from './pages/TicketsPage';
 import { OltManagementPage } from './pages/OltManagementPage';
+import { OnuManagementPage } from './pages/OnuManagementPage';
 import { authApi, setAuthToken, getAuthToken, setOnUnauthorizedCallback, setIsLoggingOut, ApiError } from './services/apiService';
 import { AdminUser } from './types';
 
@@ -231,7 +232,7 @@ const App: React.FC = () => {
                 } />
                 <Route path="/olt/onus" element={
                   <RequirePermission perms={['view-onu']}>
-                    <OltManagementPage />
+                    <OnuManagementPage />
                   </RequirePermission>
                 } />
                 

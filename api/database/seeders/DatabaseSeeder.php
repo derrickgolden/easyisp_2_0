@@ -70,6 +70,7 @@ class DatabaseSeeder extends Seeder
             'manage-payments', 'view-transactions', 'view-expenses', 'manage-expenses', 'view-reports',
             'view-customers', 'manage-customers', 'view-customer-details', 'send-message',
             'send-bulk-messages', 'download-customer-data', 'stk-push', 'change-expiry',
+            'change-bulk-expiry-date',
             'manage-subscriptions', 'change-packages', 'adjust-balances', 'flash-mac-binding',
             'delete-customers', 'create-customers', 'view-leads', 'manage-leads', 'view-tickets',
             'manage-tickets', 'view-dashboard', 'system-settings', 'view-templates', 'manage-templates',

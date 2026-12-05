@@ -76,6 +76,7 @@ export const navItems: NavItem[] = [
         { id: 'general', label: 'General', perm: ['system-settings', 'manage-organization'] },
         { id: 'licence', label: 'Licence', perm: ['system-settings', 'manage-organization'] },
         { id: 'access-control', label: 'Access Control', perm: ['manage-admins', 'manage-roles'] },
+        { id: 'olt-gateway', label: 'OLT Gateway', perm: 'system-settings' },
         { id: 'payment-gateway', label: 'Payment Gateway', perm: 'system-settings' },
         { id: 'sms-gateway', label: 'Message Gateway', perm: 'system-settings' },
         { id: 'email-gateway', label: 'Email Gateway', perm: 'system-settings' },

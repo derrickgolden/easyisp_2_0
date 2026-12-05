@@ -287,6 +287,61 @@ class CustomerController extends Controller
         return response()->json($customer->load('package', 'site', 'payments', 'transactions'));
     }
 
+    public function bulkUpdateExpiry(Request $request)
+    {
+        if (!$request->user()->can('change-expiry')) {
+            return response()->json(['message' => 'Unauthorized to change expiry dates'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'customer_ids' => ['required', 'array', 'min:1'],
+            'customer_ids.*' => ['required', 'integer', 'distinct'],
+            'hours' => ['required', 'integer', 'min:1'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $customerIds = $validator->validated()['customer_ids'];
+        $hours = (int) $validator->validated()['hours'];
+        $organizationId = $request->user()->organization_id;
+
+        $updatedCount = DB::transaction(function () use ($customerIds, $hours, $organizationId) {
+            $customers = Customer::query()
+                ->where('organization_id', $organizationId)
+                ->whereIn('id', $customerIds)
+                ->get(['id', 'expiry_date']);
+
+            $updated = 0;
+            foreach ($customers as $customer) {
+                if (!$customer->expiry_date) {
+                    continue;
+                }
+
+                DB::table('customers')
+                    ->where('organization_id', $organizationId)
+                    ->where('id', $customer->id)
+                    ->update([
+                        'expiry_date' => Carbon::parse($customer->expiry_date)
+                            ->addHours($hours)
+                            ->toDateTimeString(),
+                        'expiry_warning_sent_at' => null,
+                        'expiry_one_hour_warning_sent_at' => null,
+                    ]);
+                $updated++;
+            }
+
+            return $updated;
+        });
+
+        return response()->json([
+            'message' => 'Customer expiry dates updated successfully',
+            'updated_count' => $updatedCount,
+            'skipped_count' => count($customerIds) - $updatedCount,
+        ]);
+    }
+
     public function update(Request $request, $id)
     {
         if (($request->has('expiry_date') || $request->has('extension_date')) && !$request->user()->can('change-expiry')) {

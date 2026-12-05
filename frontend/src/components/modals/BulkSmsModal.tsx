@@ -4,25 +4,7 @@ import { organizationApi, smsApi } from "../../services/apiService";
 import { Template } from "@/src/types";
 import { toast } from "sonner";
 import { confirmAction } from "../../utils/alerts";
-
-interface BulkSmsModalProps {
-    isBulkSmsOpen: boolean;
-    setIsBulkSmsOpen: (isOpen: boolean) => void;
-    filteredCustomers: any[];
-    totalCustomers?: number;
-    activeFilters?: {
-        searchTerm?: string;
-        siteFilter?: string;
-        statusFilter?: string;
-        packageFilter?: string;
-        locationFilter?: string;
-        apartmentFilter?: string;
-        houseNoFilter?: string;
-        connectivityFilter?: string;
-    };
-    packages?: any[];
-    sites?: any[];
-}
+import { BulkSmsModalProps } from "../types";
 
 const BulkSmsModal: React.FC<BulkSmsModalProps> = ({
     isBulkSmsOpen, 
