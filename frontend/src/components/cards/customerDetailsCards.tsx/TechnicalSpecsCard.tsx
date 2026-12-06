@@ -22,6 +22,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
     const isOnline = technicalSpecs?.is_online;
     const nasIpAddress = technicalSpecs?.nas_ip_address;
     const trafficUsername = customer?.radiusUsername;
+    const isHotspotCustomer = customer.connectionType === 'Hotspot';
     const { can } = usePermissions();
 
     const [traffic, setTraffic] = useState<{
@@ -43,7 +44,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
     const [hasTrafficPollError, setHasTrafficPollError] = useState(false);
 
     useEffect(() => {
-      if (!trafficUsername || !nasIpAddress || nasIpAddress === 'N/A') return;
+      if (isHotspotCustomer || !trafficUsername || !nasIpAddress || nasIpAddress === 'N/A') return;
 
       const pollingDelay = isOnline ? 2000 : 8000;
       setTrafficPollCount(0);
@@ -82,7 +83,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
         isActive = false;
         if (timeoutId) clearTimeout(timeoutId);
       };
-    }, [trafficUsername, nasIpAddress, isOnline]);
+    }, [trafficUsername, nasIpAddress, isOnline, isHotspotCustomer]);
 
     useEffect(() => {
       if (!startTimeIso) {
@@ -113,6 +114,8 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
 
     // Poll more frequently while online and less frequently while offline.
     useEffect(() => {
+      if (isHotspotCustomer) return;
+
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       let isActive = true;
       const pollingDelay = isOnline ? 2000 : 8000;
@@ -143,7 +146,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
         isActive = false;
         if (timeoutId) clearTimeout(timeoutId);
       };
-    }, [isOnline, onRefresh]);
+    }, [isOnline, onRefresh, isHotspotCustomer]);
 
     const onResetMAC = async (customer: Customer) => {
       if (isResettingMac) return;
@@ -222,8 +225,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
                       <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A10.003 10.003 0 0012 3c1.268 0 2.49.234 3.62.661m-1.42 14.24l.066.088A10.018 10.018 0 0021 12c0-2.312-.783-4.441-2.091-6.13" /></svg>
                     </div>
                  </div>
-                 {/* show user traffic */}
-                 <div className="rounded-2xl border border-gray-400 dark:border-white/10 bg-gray-800/30 dark:bg-gray-800/20 p-3 space-y-2">
+                 {!isHotspotCustomer && <div className="rounded-2xl border border-gray-400 dark:border-white/10 bg-gray-800/30 dark:bg-gray-800/20 p-3 space-y-2">
                     <div className="flex justify-between items-center">
                       <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Live Traffic</p>
                       <span className={`px-2 py-0.5 rounded text-[9px] font-black ${hasTrafficPollError ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400' : `uppercase ${traffic.status === 'online' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'}`}`}>
@@ -247,7 +249,7 @@ export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRe
                     <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider">
                       Interface IP: {traffic.ip || technicalSpecs?.framed_ip || 'N/A'}
                     </p>
-                 </div>
+                 </div>}
                  <div className=" border-t border-white/5 space-y-3">
                     <div className="flex justify-between items-center">
                         <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Last Uptime</span>
