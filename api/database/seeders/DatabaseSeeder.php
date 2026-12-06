@@ -66,6 +66,7 @@ class DatabaseSeeder extends Seeder
         // Create roles (aligned to the normalized Spatie permissions tables)
         $allPermissions = [
             'manage-sites', 'view-sites', 'view-network-stats', 'manage-radius', 'reboot-router',
+            'view-olt', 'view-onu',
             'view-packages', 'manage-packages', 'view-invoices', 'manage-invoices', 'view-payments',
             'manage-payments', 'view-transactions', 'view-expenses', 'manage-expenses', 'view-reports',
             'view-customers', 'manage-customers', 'view-customer-details', 'send-message',

@@ -26,6 +26,10 @@ class PermissionSeeder extends Seeder
             ['name' => 'manage-radius', 'description' => 'Sync customers and manage RADIUS access', 'group' => 'network'],
             ['name' => 'reboot-router', 'description' => 'Reboot network routers and devices', 'group' => 'network'],
         
+            // OLT MANAGEMENT
+            ['name' => 'view-olt', 'description' => 'View OLT devices and status', 'group' => 'olt'],
+            ['name' => 'view-onu', 'description' => 'View ONU devices and status', 'group' => 'olt'],
+
             // BILLING
             ['name' => 'view-packages', 'description' => 'View service packages and pricing', 'group' => 'billing'],
             ['name' => 'manage-packages', 'description' => 'Create and update service packages and pricing', 'group' => 'billing'],

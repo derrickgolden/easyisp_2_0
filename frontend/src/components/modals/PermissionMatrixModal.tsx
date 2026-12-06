@@ -29,9 +29,11 @@ export const PermissionMatrixModal: React.FC<PermissionMatrixModalProps> = ({
           Configure specific functional permissions. These mapping synchronize directly with the backend ACL.
         </p>
         
-        {['network', 'billing', 'crm', 'system'].map(group => (
+        {['network', 'billing', 'crm', 'system', 'olt'].map(group => (
           <div key={group}>
-            <h4 className="text-[10px] font-black uppercase text-gray-400 dark:text-slate-500 mb-3 tracking-widest pl-1">{group} Module</h4>
+            <h4 className="text-[10px] font-black uppercase text-gray-400 dark:text-slate-500 mb-3 tracking-widest pl-1">
+              {group === 'olt' ? 'OLT Management' : `${group} Module`}
+            </h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {permissions.filter(p => p.group === group).map(perm => (
                 <label 

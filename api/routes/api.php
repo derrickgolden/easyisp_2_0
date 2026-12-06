@@ -179,8 +179,8 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     Route::get('/mikrotik/user-traffic', [MikrotikController::class, 'getUserTraffic']);
     
     // Organization routes
-    Route::get('/olts', [OltController::class, 'index'])->middleware('throttle:30,1');
-    Route::get('/onus', [OltController::class, 'onus'])->middleware('throttle:30,1');
+    Route::get('/olts', [OltController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
+    Route::get('/onus', [OltController::class, 'onus'])->middleware(['permission:view-onu', 'throttle:30,1']);
     Route::get('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'index']);
     Route::post('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'store']);
     Route::get('/organization/license-billing', [OrganizationController::class, 'licenseBilling']);
