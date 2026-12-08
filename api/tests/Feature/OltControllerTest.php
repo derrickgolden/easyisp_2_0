@@ -242,14 +242,17 @@ class OltControllerTest extends TestCase
             'olt-gateway' => [
                 'provider' => 'smartolt',
                 'smartolt_api_token' => 'test-token',
+                'smartolt_webhook_secret' => 'test-webhook-secret',
                 'olt_password' => 'test-password',
             ],
         ]));
 
         $payload = $response->getData(true);
         $this->assertTrue($payload['settings']['olt-gateway']['smartolt_api_token_configured']);
+        $this->assertTrue($payload['settings']['olt-gateway']['smartolt_webhook_secret_configured']);
         $this->assertTrue($payload['settings']['olt-gateway']['olt_password_configured']);
         $this->assertArrayNotHasKey('smartolt_api_token', $payload['settings']['olt-gateway']);
+        $this->assertArrayNotHasKey('smartolt_webhook_secret', $payload['settings']['olt-gateway']);
         $this->assertArrayNotHasKey('olt_password', $payload['settings']['olt-gateway']);
     }
 

@@ -363,7 +363,7 @@ class OrganizationController extends Controller
         $newOltSettings = $newSettings['olt-gateway'] ?? null;
 
         if (is_array($newOltSettings)) {
-            foreach (['olt_password', 'smartolt_api_token'] as $secretKey) {
+            foreach (['olt_password', 'smartolt_api_token', 'smartolt_webhook_secret'] as $secretKey) {
                 if (
                     ! array_key_exists($secretKey, $newOltSettings)
                     || $newOltSettings[$secretKey] === null
@@ -391,6 +391,7 @@ class OrganizationController extends Controller
             foreach ([
                 'olt_password' => 'olt_password_configured',
                 'smartolt_api_token' => 'smartolt_api_token_configured',
+                'smartolt_webhook_secret' => 'smartolt_webhook_secret_configured',
             ] as $secretKey => $statusKey) {
                 $oltSettings[$statusKey] = ! empty($oltSettings[$secretKey]);
                 unset($oltSettings[$secretKey]);

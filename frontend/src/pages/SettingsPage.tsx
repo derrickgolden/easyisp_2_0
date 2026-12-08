@@ -36,11 +36,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
     olt_username: '',
     olt_password: '',
     smartolt_api_url: '',
-    smartolt_api_token: ''
+    smartolt_api_token: '',
+    smartolt_webhook_secret: ''
   });
   const [oltCredentialsConfigured, setOltCredentialsConfigured] = useState({
     easytechPassword: false,
-    smartoltToken: false
+    smartoltToken: false,
+    smartoltWebhookSecret: false
   });
 
   // --- SMS GATEWAY ---
@@ -125,17 +127,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
         const {
           olt_password_configured,
           smartolt_api_token_configured,
+          smartolt_webhook_secret_configured,
           ...savedOltSettings
         } = oltSettings;
         setOltForm(prev => ({
           ...prev,
           ...savedOltSettings,
           olt_password: '',
-          smartolt_api_token: ''
+          smartolt_api_token: '',
+          smartolt_webhook_secret: ''
         }));
         setOltCredentialsConfigured({
           easytechPassword: Boolean(olt_password_configured),
-          smartoltToken: Boolean(smartolt_api_token_configured)
+          smartoltToken: Boolean(smartolt_api_token_configured),
+          smartoltWebhookSecret: Boolean(smartolt_webhook_secret_configured)
         });
 
         setSmsForm(prev => ({
@@ -188,6 +193,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
 
       // Call API to update organization settings
       await organizationApi.update(settingsPayload);
+      if (mode === 'olt-gateway' && oltForm.smartolt_webhook_secret) {
+        setOltCredentialsConfigured(prev => ({ ...prev, smartoltWebhookSecret: true }));
+        setOltForm(prev => ({ ...prev, smartolt_webhook_secret: '' }));
+      }
 
       // Success notification
       onSave(`Settings for ${mode.replace('-', ' ')} updated successfully`);
@@ -412,6 +421,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({  onSave }) => {
                           placeholder={oltCredentialsConfigured.smartoltToken ? 'Leave blank to keep saved token' : 'API token from Smart OLT'}
                           className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white font-mono text-sm"
                         />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Smart OLT Signing Secret</label>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          value={oltForm.smartolt_webhook_secret}
+                          onChange={e => setOltForm({ ...oltForm, smartolt_webhook_secret: e.target.value })}
+                          placeholder={oltCredentialsConfigured.smartoltWebhookSecret ? 'Leave blank to keep saved secret' : 'Signing secret from Smart OLT'}
+                          className="w-full bg-gray-50 dark:bg-slate-800 border-none rounded-xl p-3 focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white font-mono text-sm"
+                        />
+                        <p className="text-xs text-gray-500 dark:text-gray-400 ml-1">
+                          Paste the full Standard Webhooks signing secret provided by Smart OLT.
+                        </p>
                       </div>
                     </>
                   )}
