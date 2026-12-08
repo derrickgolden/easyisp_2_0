@@ -8,6 +8,7 @@ use App\Models\SmartOltWebhookEvent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
 
 class SmartOltWebhookController extends Controller
 {
@@ -20,6 +21,9 @@ class SmartOltWebhookController extends Controller
         $organization = Organization::where('callback_token', $token)->first();
 
         if (! $organization) {
+            Log::warning('Invalid SmartOLT webhook token', [
+                'token' => $token,
+            ]);
             return response()->json(['message' => 'Invalid webhook token.'], 404);
         }
 
