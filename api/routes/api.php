@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\HotspotDashboardController;
 use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\MikrotikController;
 use App\Http\Controllers\Api\OltController;
+use App\Http\Controllers\Api\SmartOltWebhookController;
 use App\Http\Controllers\Api\PortalContextController;
 use App\Http\Controllers\Api\PosUserStatusController;
 use App\Http\Controllers\Api\Payments\DarajaHotspotController;
@@ -89,6 +90,9 @@ Route::post('/payments/c2b/{token}/confirmation', [PaymentController::class, 'c2
 Route::post('/payments/daraja/hotspot/{token}/callback', [DarajaHotspotController::class, 'stkCallback']);
 Route::post('/payments/kopokopo/hotspot/{token}/stk/callback', [KopokopoTillHotspotController::class, 'stkCallback']);
 Route::post('/payments/payhero/hotspot/{token}/stk/callback', [PayheroHotspotController::class, 'stkCallback']);
+
+// SmartOLT webhook route
+Route::post('/smartolt/webhook/{token}', [SmartOltWebhookController::class, 'store']);
 
 // PPPOE CALLBACK ROUTES
 Route::post('/payments/daraja/{token}/stk/callback', [DarajaPaymentController::class, 'stkCallback']);
