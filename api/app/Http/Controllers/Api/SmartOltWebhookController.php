@@ -13,6 +13,10 @@ class SmartOltWebhookController extends Controller
 {
     public function store(Request $request, string $token): JsonResponse
     {
+        Log::info('Received SmartOLT webhook', [
+            'token' => $token,
+            'payload' => $request->json()->all(),
+        ]);
         $organization = Organization::where('callback_token', $token)->first();
 
         if (! $organization) {
