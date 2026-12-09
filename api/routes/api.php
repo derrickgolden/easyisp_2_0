@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\MikrotikController;
 use App\Http\Controllers\Api\OltController;
 use App\Http\Controllers\Api\SmartOltWebhookController;
+use App\Http\Controllers\Api\SmartOltWebhookEventController;
 use App\Http\Controllers\Api\PortalContextController;
 use App\Http\Controllers\Api\PosUserStatusController;
 use App\Http\Controllers\Api\Payments\DarajaHotspotController;
@@ -184,6 +185,7 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     
     // Organization routes
     Route::get('/olts', [OltController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
+    Route::get('/smartolt/webhook-events', [SmartOltWebhookEventController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
     Route::get('/onus', [OltController::class, 'onus'])->middleware(['permission:view-onu', 'throttle:30,1']);
     Route::get('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'index']);
     Route::post('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'store']);

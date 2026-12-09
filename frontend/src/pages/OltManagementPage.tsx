@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { oltApi, type OltListItem, type OltListResponse } from '../services/apiService';
+import { oltApi, type OltListItem, type OltListResponse, type SmartOltWebhookEvent } from '../services/apiService';
 
 export const OltManagementPage: React.FC = () => {
   const [olts, setOlts] = useState<OltListItem[]>([]);
   const [provider, setProvider] = useState<OltListResponse['provider'] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [webhookEvents, setWebhookEvents] = useState<SmartOltWebhookEvent[]>([]);
+  const [areEventsLoading, setAreEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState<string | null>(null);
 
   const loadOlts = useCallback(async () => {
     setIsLoading(true);
@@ -22,9 +25,29 @@ export const OltManagementPage: React.FC = () => {
     }
   }, []);
 
+  const loadWebhookEvents = useCallback(async () => {
+    setAreEventsLoading(true);
+    setEventsError(null);
+
+    try {
+      const result = await oltApi.getWebhookEvents();
+      setWebhookEvents(result.events);
+    } catch (requestError) {
+      setEventsError(requestError instanceof Error ? requestError.message : 'Failed to load SmartOLT webhook events.');
+    } finally {
+      setAreEventsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadOlts();
-  }, [loadOlts]);
+    void loadWebhookEvents();
+  }, [loadOlts, loadWebhookEvents]);
+
+  const refresh = () => {
+    void loadOlts();
+    void loadWebhookEvents();
+  };
 
   return (
     <section className="space-y-6 p-4 sm:p-6">
@@ -37,11 +60,11 @@ export const OltManagementPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => void loadOlts()}
-          disabled={isLoading}
+          onClick={refresh}
+          disabled={isLoading || areEventsLoading}
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isLoading ? 'Loading...' : 'Refresh'}
+          {isLoading || areEventsLoading ? 'Loading...' : 'Refresh'}
         </button>
       </div>
 
@@ -169,6 +192,65 @@ export const OltManagementPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <section className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">SmartOLT webhook events</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Events received for your organization.
+          </p>
+        </div>
+
+        {eventsError && (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            <p>{eventsError}</p>
+            <button type="button" onClick={() => void loadWebhookEvents()} className="mt-2 font-semibold underline">
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!eventsError && areEventsLoading && (
+          <div role="status" className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-900 dark:text-gray-400">
+            Loading webhook events...
+          </div>
+        )}
+
+        {!eventsError && !areEventsLoading && webhookEvents.length === 0 && (
+          <div className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-900 dark:text-gray-400">
+            No SmartOLT webhook events received yet.
+          </div>
+        )}
+
+        {!eventsError && !areEventsLoading && webhookEvents.length > 0 && (
+          <div className="space-y-3">
+            {webhookEvents.map((event) => (
+              <article key={event.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="break-all font-semibold text-slate-900 dark:text-white">{event.event_type}</h3>
+                    <p className="mt-1 break-all text-xs text-slate-500 dark:text-slate-400">
+                      ID: {event.event_id} · Received: {event.received_at}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    {event.processing_status}
+                  </span>
+                </div>
+                {event.error_message && (
+                  <p className="mt-3 text-sm text-red-600 dark:text-red-400">{event.error_message}</p>
+                )}
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-sm font-medium text-blue-700 dark:text-blue-400">Payload</summary>
+                  <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+                    {JSON.stringify(event.payload, null, 2)}
+                  </pre>
+                </details>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </section>
   );
 };

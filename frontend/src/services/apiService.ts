@@ -953,9 +953,24 @@ export interface OltListResponse {
   olts: OltListItem[];
 }
 
+export interface SmartOltWebhookEvent {
+  id: number;
+  event_id: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  processing_status: string;
+  error_message: string | null;
+  received_at: string;
+  processed_at: string | null;
+}
+
 export const oltApi = {
   getAll: async (): Promise<OltListResponse> => {
     const response = await axiosInstance.get<OltListResponse>('/olts');
+    return response.data;
+  },
+  getWebhookEvents: async (): Promise<{ events: SmartOltWebhookEvent[] }> => {
+    const response = await axiosInstance.get<{ events: SmartOltWebhookEvent[] }>('/smartolt/webhook-events');
     return response.data;
   },
 };
