@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcessSmartOltWebhookEvent;
 use App\Models\Organization;
+use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -15,6 +18,8 @@ class SmartOltWebhookControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Queue::fake();
 
         if (! extension_loaded('pdo_sqlite')) {
             $this->markTestSkipped('The pdo_sqlite extension is required for webhook feature tests.');
@@ -46,6 +51,32 @@ class SmartOltWebhookControllerTest extends TestCase
             $table->timestamp('received_at')->useCurrent();
             $table->timestamp('processed_at')->nullable();
             $table->unique(['organization_id', 'event_id'], 'smartolt_webhook_dedup_unique');
+        });
+
+        Schema::create('smartolt_unconfigured_onus', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('organization_id');
+            $table->unsignedBigInteger('webhook_event_id');
+            $table->string('smartolt_onu_id', 100)->nullable();
+            $table->string('serial_number', 100)->nullable();
+            $table->string('onu_number', 32)->nullable();
+            $table->unsignedInteger('port')->nullable();
+            $table->unsignedInteger('board')->nullable();
+            $table->string('olt_id', 100)->nullable();
+            $table->json('actions')->nullable();
+            $table->string('pon_type', 32)->nullable();
+            $table->string('external_id', 100)->nullable();
+            $table->boolean('is_disabled')->nullable();
+            $table->unsignedBigInteger('onu_type_id')->nullable();
+            $table->timestamp('last_seen_at')->nullable();
+            $table->json('new_location')->nullable();
+            $table->json('old_location')->nullable();
+            $table->timestamp('first_seen_at')->nullable();
+            $table->string('onu_type_name')->nullable();
+            $table->text('pon_description')->nullable();
+            $table->timestamp('event_occurred_at')->nullable();
+            $table->timestamps();
+            $table->unique(['webhook_event_id', 'serial_number'], 'smartolt_unconfigured_event_serial_unique');
         });
 
         Organization::create([
@@ -97,6 +128,74 @@ class SmartOltWebhookControllerTest extends TestCase
 
         $response->assertUnauthorized();
         $this->assertDatabaseCount('smartolt_webhook_events', 0);
+    }
+
+    public function test_it_registers_unconfigured_onus_and_deduplicates_webhook_retries(): void
+    {
+        $this->withoutMiddleware();
+
+        $payload = [
+            'type' => 'onu.unconfigured_detected',
+            'timestamp' => '2026-12-08T14:26:55Z',
+            'data' => [
+                'onus' => [[
+                    'id' => 0,
+                    'sn' => 'RTEGC236ACAE',
+                    'onu' => '0',
+                    'port' => 11,
+                    'board' => 1,
+                    'olt_id' => '1',
+                    'actions' => ['authorize'],
+                    'pon_type' => 'gpon',
+                    'external_id' => null,
+                    'is_disabled' => 0,
+                    'onu_type_id' => 0,
+                    'last_seen_at' => '2026-12-08 17:26:53',
+                    'new_location' => null,
+                    'old_location' => null,
+                    'first_seen_at' => '2026-12-08 17:26:53',
+                    'onu_type_name' => 'F670LV9.0',
+                    'pon_description' => '',
+                ]],
+            ],
+        ];
+
+        $this->postSignedEvent($payload, 'smartolt-unconfigured-event-1')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => false]);
+
+        Queue::assertPushed(ProcessSmartOltWebhookEvent::class, function (ProcessSmartOltWebhookEvent $job): bool {
+            return $job->eventId === 1;
+        });
+
+        (new ProcessSmartOltWebhookEvent(1))->handle(app(UnconfiguredOnuDetectedHandler::class));
+
+        $this->postSignedEvent($payload, 'smartolt-unconfigured-event-1')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => true]);
+
+        $this->assertDatabaseCount('smartolt_webhook_events', 1);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'event_id' => 'smartolt-unconfigured-event-1',
+            'processing_status' => 'processed',
+        ]);
+        $this->assertDatabaseCount('smartolt_unconfigured_onus', 1);
+        $this->assertDatabaseHas('smartolt_unconfigured_onus', [
+            'organization_id' => 1,
+            'webhook_event_id' => 1,
+            'smartolt_onu_id' => '0',
+            'serial_number' => 'RTEGC236ACAE',
+            'onu_number' => '0',
+            'port' => 11,
+            'board' => 1,
+            'olt_id' => '1',
+            'actions' => '["authorize"]',
+            'pon_type' => 'gpon',
+            'is_disabled' => false,
+            'onu_type_id' => 0,
+            'onu_type_name' => 'F670LV9.0',
+            'pon_description' => '',
+        ]);
     }
 
     private function postSignedEvent(array $payload, string $eventId, ?string $signatureOverride = null)

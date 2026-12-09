@@ -3,23 +3,21 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessSmartOltWebhookEvent;
 use App\Models\Organization;
 use App\Models\SmartOltWebhookEvent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use JsonException;
+use Throwable;
 
 class SmartOltWebhookController extends Controller
 {
     public function store(Request $request, string $token): JsonResponse
     {
-        Log::info('Received SmartOLT webhook', [
-            'token' => $token,
-            'headers' => $request->headers->all(),
-            'body' => $request->getContent(),
-        ]);
         $organization = Organization::where('callback_token', $token)->first();
 
         if (! $organization) {
@@ -73,17 +71,34 @@ class SmartOltWebhookController extends Controller
             ]);
         }
 
-        $event = SmartOltWebhookEvent::firstOrCreate(
-            [
-                'organization_id' => $organization->id,
-                'event_id' => $validated['event_id'],
-            ],
-            [
-                'event_type' => $validated['event_type'],
-                'payload' => $payload,
-                'received_at' => now(),
-            ],
-        );
+        $event = DB::transaction(function () use ($organization, $validated, $payload): SmartOltWebhookEvent {
+            $event = SmartOltWebhookEvent::firstOrCreate(
+                [
+                    'organization_id' => $organization->id,
+                    'event_id' => $validated['event_id'],
+                ],
+                [
+                    'event_type' => $validated['event_type'],
+                    'payload' => $payload,
+                    'received_at' => now(),
+                ],
+            );
+
+            return $event;
+        });
+
+        if ($event->processing_status !== 'processed') {
+            try {
+                ProcessSmartOltWebhookEvent::dispatch($event->id)
+                    ->onConnection('database');
+            } catch (Throwable $exception) {
+                Log::error('Could not queue SmartOLT webhook event processing.', [
+                    'event_id' => $event->event_id,
+                    'organization_id' => $event->organization_id,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
 
         return response()->json([
             'status' => 'received',

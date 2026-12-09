@@ -3,8 +3,8 @@ import axios, { AxiosInstance, AxiosError } from 'axios';
 import { get } from 'node:http';
 import type { HotspotCustomerDevice, TechnicalSpecs } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
-// const API_BASE_URL = 'https://isp.easytech.africa/api';
+// const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+const API_BASE_URL = 'https://isp.easytech.africa/api';
 
 export interface ApiResponse<T> {
   message?: string;
@@ -967,6 +967,10 @@ export interface SmartOltWebhookEvent {
 export const oltApi = {
   getAll: async (): Promise<OltListResponse> => {
     const response = await axiosInstance.get<OltListResponse>('/olts');
+    return response.data;
+  },
+  refresh: async (): Promise<OltListResponse> => {
+    const response = await axiosInstance.post<OltListResponse>('/olts/refresh');
     return response.data;
   },
   getWebhookEvents: async (): Promise<{ events: SmartOltWebhookEvent[] }> => {

@@ -185,6 +185,7 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     
     // Organization routes
     Route::get('/olts', [OltController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
+    Route::post('/olts/refresh', [OltController::class, 'refresh'])->middleware(['permission:view-olt', 'throttle:30,1']);
     Route::get('/smartolt/webhook-events', [SmartOltWebhookEventController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
     Route::get('/onus', [OltController::class, 'onus'])->middleware(['permission:view-onu', 'throttle:30,1']);
     Route::get('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'index']);

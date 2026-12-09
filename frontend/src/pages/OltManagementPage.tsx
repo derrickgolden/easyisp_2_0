@@ -10,12 +10,12 @@ export const OltManagementPage: React.FC = () => {
   const [areEventsLoading, setAreEventsLoading] = useState(true);
   const [eventsError, setEventsError] = useState<string | null>(null);
 
-  const loadOlts = useCallback(async () => {
+  const loadOlts = useCallback(async (forceRefresh = false) => {
     setIsLoading(true);
     setError(null);
 
     try {
-      const result = await oltApi.getAll();
+      const result = forceRefresh ? await oltApi.refresh() : await oltApi.getAll();
       setProvider(result.provider);
       setOlts(result.olts);
     } catch (requestError) {
@@ -45,7 +45,7 @@ export const OltManagementPage: React.FC = () => {
   }, [loadOlts, loadWebhookEvents]);
 
   const refresh = () => {
-    void loadOlts();
+    void loadOlts(true);
     void loadWebhookEvents();
   };
 

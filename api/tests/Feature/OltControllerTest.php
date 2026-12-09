@@ -6,8 +6,11 @@ use App\Http\Controllers\Api\OltController;
 use App\Http\Controllers\Api\OrganizationController;
 use App\Models\Organization;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class OltControllerTest extends TestCase
@@ -30,6 +33,8 @@ class OltControllerTest extends TestCase
 
     public function test_smartolt_provider_fetches_and_normalizes_the_olt_list(): void
     {
+        $this->prepareSmartOltDatabase();
+
         Http::fake([
             'https://isp.smartolt.com/api/system/get_olts' => Http::response([
                 'response' => [[
@@ -134,6 +139,100 @@ class OltControllerTest extends TestCase
         );
     }
 
+    public function test_smartolt_index_returns_cached_olts_without_refreshing_them(): void
+    {
+        $this->prepareSmartOltDatabase();
+
+        DB::table('smartolt_olts')->insert([
+            'organization_id' => 1,
+            'smartolt_olt_id' => '1',
+            'name' => 'Cached OLT',
+            'olt_hardware_version' => 'Huawei-MA5683T',
+            'ip_address' => '192.0.2.10',
+            'subscription_expired' => false,
+            'uptime' => '3 days, 04:54',
+            'env_temp' => '35°C',
+            'voltage' => 53.6,
+            'voltage_read_at' => '2026-12-09 10:00:00',
+            'power_state' => 'normal',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Http::fake();
+
+        $response = (new OltController)->index($this->requestWithOrganization([
+            'olt-gateway' => [
+                'provider' => 'smartolt',
+                'smartolt_api_url' => 'https://isp.smartolt.com',
+                'smartolt_api_token' => 'test-token',
+            ],
+        ]));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('Cached OLT', $response->getData(true)['olts'][0]['name']);
+        $this->assertSame('active', $response->getData(true)['olts'][0]['status']);
+        $this->assertSame(53.6, $response->getData(true)['olts'][0]['voltage']);
+        Http::assertNothingSent();
+    }
+
+    public function test_smartolt_provider_registers_fetched_olt_and_telemetry_for_its_organization(): void
+    {
+        $this->prepareSmartOltDatabase();
+
+        Http::fake([
+            'https://isp.smartolt.com/api/system/get_olts' => Http::response([
+                'response' => [[
+                    'id' => '1',
+                    'name' => 'Main OLT',
+                    'olt_hardware_version' => 'Huawei-MA5683T',
+                    'ip' => '192.0.2.10',
+                    'telnet_port' => '23',
+                    'snmp_port' => '161',
+                    'olt_type' => 'huawei',
+                    'subscription_expired' => false,
+                ]],
+            ]),
+            'https://isp.smartolt.com/api/olt/get_olts_uptime_and_env_temperature' => Http::response([
+                'status' => true,
+                'response' => [[
+                    'olt_id' => '1',
+                    'uptime' => '3 days, 04:54',
+                    'env_temp' => '35°C',
+                    'voltage' => 53.6,
+                    'voltage_read_at' => '2026-12-09 10:00:00',
+                    'power_state' => 'normal',
+                ]],
+            ]),
+        ]);
+
+        $response = (new OltController)->index($this->requestWithOrganization([
+            'olt-gateway' => [
+                'provider' => 'smartolt',
+                'smartolt_api_url' => 'https://isp.smartolt.com',
+                'smartolt_api_token' => 'test-token',
+            ],
+        ]));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('Main OLT', $response->getData(true)['olts'][0]['name']);
+        $this->assertDatabaseHas('smartolt_olts', [
+            'organization_id' => 1,
+            'smartolt_olt_id' => '1',
+            'name' => 'Main OLT',
+            'olt_hardware_version' => 'Huawei-MA5683T',
+            'ip_address' => '192.0.2.10',
+            'telnet_port' => 23,
+            'snmp_port' => 161,
+            'olt_type' => 'huawei',
+            'subscription_expired' => false,
+            'uptime' => '3 days, 04:54',
+            'env_temp' => '35°C',
+            'voltage' => 53.6,
+            'voltage_read_at' => '2026-12-09 10:00:00',
+            'power_state' => 'normal',
+        ]);
+    }
+
     public function test_smartolt_provider_fetches_and_normalizes_onu_statuses(): void
     {
         Http::fake([
@@ -224,7 +323,7 @@ class OltControllerTest extends TestCase
     {
         Http::fake();
 
-        $response = (new OltController)->index($this->requestWithOrganization([
+        $response = (new OltController)->refresh($this->requestWithOrganization([
             'olt-gateway' => [
                 'provider' => 'smartolt',
                 'smartolt_api_url' => 'http://127.0.0.1',
@@ -259,11 +358,46 @@ class OltControllerTest extends TestCase
     private function requestWithOrganization(array $settings): Request
     {
         $organization = new Organization;
+        $organization->id = 1;
         $organization->settings = $settings;
 
         $request = Request::create('/api/olts', 'GET');
         $request->setUserResolver(fn () => (object) ['organization' => $organization]);
 
         return $request;
+    }
+
+    private function prepareSmartOltDatabase(): void
+    {
+        if (! extension_loaded('pdo_sqlite')) {
+            $this->markTestSkipped('The pdo_sqlite extension is required for OLT persistence tests.');
+        }
+
+        config([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite.database' => ':memory:',
+            'database.connections.sqlite.foreign_key_constraints' => false,
+        ]);
+        DB::purge('sqlite');
+
+        Schema::create('smartolt_olts', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('organization_id');
+            $table->string('smartolt_olt_id', 100);
+            $table->string('name');
+            $table->string('olt_hardware_version')->nullable();
+            $table->string('ip_address', 45)->nullable();
+            $table->unsignedSmallInteger('telnet_port')->nullable();
+            $table->unsignedSmallInteger('snmp_port')->nullable();
+            $table->string('olt_type')->nullable();
+            $table->boolean('subscription_expired')->nullable();
+            $table->string('uptime')->nullable();
+            $table->string('env_temp')->nullable();
+            $table->decimal('voltage', 8, 2)->nullable();
+            $table->string('voltage_read_at')->nullable();
+            $table->string('power_state')->nullable();
+            $table->timestamps();
+            $table->unique(['organization_id', 'smartolt_olt_id']);
+        });
     }
 }

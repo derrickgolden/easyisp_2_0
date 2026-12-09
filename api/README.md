@@ -22,6 +22,19 @@ certificate-generated `security_credential`, in addition to the consumer
 credentials and paybill. The application must have a public HTTPS `APP_URL`
 and an organization callback token for Daraja's result callback.
 
+## SmartOLT webhook processing
+
+Valid SmartOLT webhooks are stored and queued for background processing so
+event handlers do not delay the webhook response. Run a database queue worker
+for event processing:
+
+```sh
+php artisan queue:work database --queue=default
+```
+
+Failed event processing is recorded on the webhook event; it does not change
+the acknowledgement already returned to SmartOLT.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
