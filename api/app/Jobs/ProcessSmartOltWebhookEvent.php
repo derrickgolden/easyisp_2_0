@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\SmartOltWebhookEvent;
+use App\Services\OnuStatusChangedHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -27,16 +28,24 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
     {
     }
 
-    public function handle(UnconfiguredOnuDetectedHandler $unconfiguredOnuHandler): void
+    public function handle(
+        UnconfiguredOnuDetectedHandler $unconfiguredOnuHandler,
+        OnuStatusChangedHandler $onuStatusChangedHandler,
+    ): void
     {
         $event = SmartOltWebhookEvent::findOrFail($this->eventId);
 
-        if ($event->event_type !== 'onu.unconfigured_detected') {
+        if (! in_array($event->event_type, ['onu.unconfigured_detected', 'onu.status_changed'], true)) {
             return;
         }
 
-        DB::transaction(function () use ($event, $unconfiguredOnuHandler): void {
-            $unconfiguredOnuHandler->handle($event);
+        DB::transaction(function () use ($event, $unconfiguredOnuHandler, $onuStatusChangedHandler): void {
+            if ($event->event_type === 'onu.unconfigured_detected') {
+                $unconfiguredOnuHandler->handle($event);
+            } else {
+                $onuStatusChangedHandler->handle($event);
+            }
+
             $event->forceFill([
                 'processing_status' => 'processed',
                 'processed_at' => now(),

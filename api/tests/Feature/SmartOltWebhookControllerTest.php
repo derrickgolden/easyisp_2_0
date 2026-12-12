@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Jobs\ProcessSmartOltWebhookEvent;
 use App\Models\Organization;
+use App\Models\SmartOltWebhookEvent;
+use App\Services\OnuStatusChangedHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +79,18 @@ class SmartOltWebhookControllerTest extends TestCase
             $table->timestamp('event_occurred_at')->nullable();
             $table->timestamps();
             $table->unique(['webhook_event_id', 'serial_number'], 'smartolt_unconfigured_event_serial_unique');
+        });
+
+        Schema::create('smartolt_onus', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('organization_id');
+            $table->string('unique_external_id', 100)->nullable();
+            $table->string('sn', 100)->nullable();
+            $table->string('status', 32)->nullable();
+            $table->timestamp('status_changed_at')->nullable();
+            $table->timestamps();
+            $table->unique(['organization_id', 'unique_external_id']);
+            $table->unique(['organization_id', 'sn']);
         });
 
         Organization::create([
@@ -168,7 +182,10 @@ class SmartOltWebhookControllerTest extends TestCase
             return $job->eventId === 1;
         });
 
-        (new ProcessSmartOltWebhookEvent(1))->handle(app(UnconfiguredOnuDetectedHandler::class));
+        (new ProcessSmartOltWebhookEvent(1))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+        );
 
         $this->postSignedEvent($payload, 'smartolt-unconfigured-event-1')
             ->assertOk()
@@ -195,6 +212,91 @@ class SmartOltWebhookControllerTest extends TestCase
             'onu_type_id' => 0,
             'onu_type_name' => 'F670LV9.0',
             'pon_description' => '',
+        ]);
+    }
+
+    public function test_it_applies_only_newer_onu_status_changed_events_to_existing_records(): void
+    {
+        DB::table('smartolt_onus')->insert([
+            'organization_id' => 1,
+            'unique_external_id' => 'HWTC00F99C09',
+            'sn' => 'HWTC00F99C09',
+            'status' => 'Offline',
+            'status_changed_at' => '2026-12-12 16:00:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $newerEvent = SmartOltWebhookEvent::create([
+            'organization_id' => 1,
+            'event_id' => 'status-newer',
+            'event_type' => 'onu.status_changed',
+            'payload' => [
+                'type' => 'onu.status_changed',
+                'timestamp' => '2026-12-12T13:19:16Z',
+                'data' => [
+                    'onus' => [[
+                        'unique_external_id' => 'HWTC00F99C09',
+                        'sn' => 'HWTC00F99C09',
+                        'status' => 'Online',
+                        'last_status_change' => '2026-12-12 16:19:10.380117',
+                    ]],
+                ],
+            ],
+            'received_at' => '2026-12-12 13:19:18',
+            'processing_status' => 'pending',
+        ]);
+
+        (new ProcessSmartOltWebhookEvent($newerEvent->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'organization_id' => 1,
+            'unique_external_id' => 'HWTC00F99C09',
+            'status' => 'Online',
+            'status_changed_at' => '2026-12-12 16:19:10',
+        ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $newerEvent->id,
+            'processing_status' => 'processed',
+        ]);
+
+        $olderEvent = SmartOltWebhookEvent::create([
+            'organization_id' => 1,
+            'event_id' => 'status-older',
+            'event_type' => 'onu.status_changed',
+            'payload' => [
+                'type' => 'onu.status_changed',
+                'timestamp' => '2026-12-12T13:10:00Z',
+                'data' => [
+                    'onus' => [[
+                        'unique_external_id' => 'HWTC00F99C09',
+                        'sn' => 'HWTC00F99C09',
+                        'status' => 'Offline',
+                        'last_status_change' => '2026-12-12 16:10:00',
+                    ]],
+                ],
+            ],
+            'received_at' => '2026-12-12 13:20:00',
+            'processing_status' => 'pending',
+        ]);
+
+        (new ProcessSmartOltWebhookEvent($olderEvent->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'organization_id' => 1,
+            'unique_external_id' => 'HWTC00F99C09',
+            'status' => 'Online',
+            'status_changed_at' => '2026-12-12 16:19:10',
+        ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $olderEvent->id,
+            'processing_status' => 'processed',
         ]);
     }
 

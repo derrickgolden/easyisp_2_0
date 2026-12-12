@@ -120,23 +120,10 @@ class OnuController extends Controller
         ]);
 
         if ($response instanceof JsonResponse) {
-            Log::error('SmartOLT ONU details request failed.', [
-                'organization_id' => $organization->id,
-                'endpoint' => '/api/onu/get_all_onus_details',
-                'status' => $response->getStatusCode(),
-                'message' => $response->getData(true)['message'] ?? 'Unknown request error.',
-            ]);
-
             return $response;
         }
 
         if (! $response->successful()) {
-            Log::error('SmartOLT ONU details request returned an unsuccessful response.', [
-                'organization_id' => $organization->id,
-                'endpoint' => '/api/onu/get_all_onus_details',
-                'status' => $response->status(),
-            ]);
-
             if ($response->status() === 429) {
                 return response()->json([
                     'message' => 'SmartOLT rate limit reached. Wait before refreshing again.',
@@ -175,13 +162,7 @@ class OnuController extends Controller
                 fn (array $onu): array => $this->mapOnuDetails($onu, $organization->id),
                 $onuRows,
             );
-        } catch (InvalidArgumentException $exception) {
-            Log::error('SmartOLT returned invalid ONU details.', [
-                'organization_id' => $organization->id,
-                'endpoint' => '/api/onu/get_all_onus_details',
-                'exception' => $exception->getMessage(),
-            ]);
-
+        } catch (InvalidArgumentException) {
             return response()->json([
                 'message' => 'SmartOLT returned invalid ONU details.',
             ], 502);
