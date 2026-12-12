@@ -204,11 +204,11 @@ class OnuController extends Controller
             return ['rows' => null, 'reason' => 'response_is_not_an_object'];
         }
 
-        if (($payload['status'] ?? false) !== true) {
+        if (array_key_exists('status', $payload) && $payload['status'] !== true) {
             return ['rows' => null, 'reason' => 'status_is_not_true'];
         }
 
-        $rows = $payload['response'] ?? $payload['onu_details'] ?? null;
+        $rows = $payload['response'] ?? $payload['onu_details'] ?? $payload['onus'] ?? null;
         if (! is_array($rows)) {
             return ['rows' => null, 'reason' => 'onu_rows_are_missing_or_not_an_array'];
         }

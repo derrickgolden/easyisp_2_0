@@ -75,8 +75,11 @@ class OnuControllerTest extends TestCase
 
         Http::fake([
             'https://isp.smartolt.com/api/onu/get_all_onus_details' => Http::response([
-                'status' => true,
-                'onu_details' => [
+                'page' => 1,
+                'page_size' => 100,
+                'total_items' => 1,
+                'total_pages' => 1,
+                'onus' => [[
                     'unique_external_id' => 'test2',
                     'pon_type' => 'gpon',
                     'gpon_channel' => 'gpon',
@@ -131,7 +134,7 @@ class OnuControllerTest extends TestCase
                         'applied_at' => '2026-07-23 06:51:54',
                         'status' => 'active',
                     ],
-                ],
+                ]],
             ]),
         ]);
 
@@ -226,7 +229,7 @@ class OnuControllerTest extends TestCase
 
             return $message === 'SmartOLT returned an invalid ONU details response.'
                 && $context['organization_id'] === 1
-                && $context['reason'] === 'onu_rows_are_missing_or_not_an_array'
+                && $context['reason'] === 'onu_row_0_is_missing_identity'
                 && $context['response_keys'] === ['status', 'response_code', 'onus']
                 && ! array_key_exists('payload', $context);
         });
