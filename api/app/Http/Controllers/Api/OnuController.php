@@ -112,6 +112,7 @@ class OnuController extends Controller
         ['base_url' => $baseUrl, 'token' => $token] = $credentials;
 
         $response = $api->get($baseUrl, $token, '/api/onu/get_all_onus_details');
+        
         if ($response instanceof JsonResponse) {
             Log::error('SmartOLT ONU details request failed.', [
                 'organization_id' => $organization->id,
@@ -144,14 +145,17 @@ class OnuController extends Controller
         }
 
         $payload = $response->json();
-        $onuRows = is_array($payload) && ($payload['status'] ?? false) === true
-            ? $this->extractOnuRows($payload)
-            : null;
+        $extractedOnus = $this->extractOnuRows($payload);
+        $onuRows = $extractedOnus['rows'];
 
         if ($onuRows === null) {
             Log::error('SmartOLT returned an invalid ONU details response.', [
                 'organization_id' => $organization->id,
                 'endpoint' => '/api/onu/get_all_onus_details',
+                'reason' => $extractedOnus['reason'],
+                'response_type' => get_debug_type($payload),
+                'response_keys' => is_array($payload) ? array_keys($payload) : [],
+                'status_type' => is_array($payload) ? get_debug_type($payload['status'] ?? null) : null,
             ]);
 
             return response()->json([
@@ -184,11 +188,22 @@ class OnuController extends Controller
         ]);
     }
 
-    private function extractOnuRows(array $payload): ?array
+    /**
+     * @return array{rows: ?array, reason: ?string}
+     */
+    private function extractOnuRows(mixed $payload): array
     {
+        if (! is_array($payload)) {
+            return ['rows' => null, 'reason' => 'response_is_not_an_object'];
+        }
+
+        if (($payload['status'] ?? false) !== true) {
+            return ['rows' => null, 'reason' => 'status_is_not_true'];
+        }
+
         $rows = $payload['response'] ?? $payload['onu_details'] ?? null;
         if (! is_array($rows)) {
-            return null;
+            return ['rows' => null, 'reason' => 'onu_rows_are_missing_or_not_an_array'];
         }
 
         if (isset($rows['onu_details']) && is_array($rows['onu_details'])) {
@@ -196,11 +211,11 @@ class OnuController extends Controller
         }
 
         if (array_key_exists('unique_external_id', $rows) || array_key_exists('sn', $rows)) {
-            return [$rows];
+            return ['rows' => [$rows], 'reason' => null];
         }
 
         if (! array_is_list($rows)) {
-            return null;
+            return ['rows' => null, 'reason' => 'onu_rows_are_not_a_list'];
         }
 
         foreach ($rows as $index => $row) {
@@ -213,11 +228,11 @@ class OnuController extends Controller
                 ! is_array($row)
                 || (! array_key_exists('unique_external_id', $row) && ! array_key_exists('sn', $row))
             ) {
-                return null;
+                return ['rows' => null, 'reason' => "onu_row_{$index}_is_missing_identity"];
             }
         }
 
-        return $rows;
+        return ['rows' => $rows, 'reason' => null];
     }
 
     private function mapOnuDetails(array $onu, int $organizationId): array

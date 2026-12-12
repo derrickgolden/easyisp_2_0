@@ -195,6 +195,28 @@ class OnuControllerTest extends TestCase
         );
     }
 
+    public function test_refresh_logs_the_shape_of_invalid_smartolt_onu_responses_without_logging_payload_values(): void
+    {
+        Log::spy();
+        Http::fake([
+            'https://isp.smartolt.com/api/onu/get_all_onus_details' => Http::response([
+                'status' => true,
+                'response' => [['name' => 'ONU without an ID']],
+            ]),
+        ]);
+
+        $response = (new OnuController)->refresh($this->requestWithSmartOltSettings());
+
+        $this->assertSame(502, $response->getStatusCode());
+        Log::shouldHaveReceived('error')->once()->withArgs(
+            fn (string $message, array $context): bool => $message === 'SmartOLT returned an invalid ONU details response.'
+                && $context['organization_id'] === 1
+                && $context['reason'] === 'onu_row_0_is_missing_identity'
+                && $context['response_keys'] === ['status', 'response']
+                && ! array_key_exists('payload', $context),
+        );
+    }
+
     private function requestWithSmartOltSettings(): Request
     {
         $organization = new Organization;
