@@ -201,20 +201,36 @@ class OnuControllerTest extends TestCase
         Http::fake([
             'https://isp.smartolt.com/api/onu/get_all_onus_details' => Http::response([
                 'status' => true,
-                'response' => [['name' => 'ONU without an ID']],
+                'response_code' => 200,
+                'onus' => [[
+                    'name' => 'Private ONU name',
+                    'username' => 'private-user',
+                    'password' => 'private-password',
+                    'status' => 'Online',
+                ]],
             ]),
         ]);
 
         $response = (new OnuController)->refresh($this->requestWithSmartOltSettings());
 
         $this->assertSame(502, $response->getStatusCode());
-        Log::shouldHaveReceived('error')->once()->withArgs(
-            fn (string $message, array $context): bool => $message === 'SmartOLT returned an invalid ONU details response.'
+        $loggedRedactedResponse = false;
+        Log::shouldHaveReceived('error')->once()->withArgs(function (string $message, array $context) use (&$loggedRedactedResponse): bool {
+            $onuSample = $context['response_sample']['onus'][0] ?? [];
+            $loggedRedactedResponse = $onuSample === [
+                'name' => '[REDACTED]',
+                'username' => '[REDACTED]',
+                'password' => '[REDACTED]',
+                'status' => 'Online',
+            ];
+
+            return $message === 'SmartOLT returned an invalid ONU details response.'
                 && $context['organization_id'] === 1
-                && $context['reason'] === 'onu_row_0_is_missing_identity'
-                && $context['response_keys'] === ['status', 'response']
-                && ! array_key_exists('payload', $context),
-        );
+                && $context['reason'] === 'onu_rows_are_missing_or_not_an_array'
+                && $context['response_keys'] === ['status', 'response_code', 'onus']
+                && ! array_key_exists('payload', $context);
+        });
+        $this->assertTrue($loggedRedactedResponse);
     }
 
     private function requestWithSmartOltSettings(): Request

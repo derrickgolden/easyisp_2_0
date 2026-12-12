@@ -112,7 +112,13 @@ class OnuController extends Controller
         ['base_url' => $baseUrl, 'token' => $token] = $credentials;
 
         $response = $api->get($baseUrl, $token, '/api/onu/get_all_onus_details');
-        
+        Log::info('SmartOLT ONU details request completed.', [
+            'organization_id' => $organization->id,
+            'endpoint' => '/api/onu/get_all_onus_details',
+            'response' => $this->sanitizeResponseForLogging($response->json()),
+            'status' => $response->status(),
+        ]);
+
         if ($response instanceof JsonResponse) {
             Log::error('SmartOLT ONU details request failed.', [
                 'organization_id' => $organization->id,
@@ -156,6 +162,7 @@ class OnuController extends Controller
                 'response_type' => get_debug_type($payload),
                 'response_keys' => is_array($payload) ? array_keys($payload) : [],
                 'status_type' => is_array($payload) ? get_debug_type($payload['status'] ?? null) : null,
+                'response_sample' => $this->sanitizeResponseForLogging($payload),
             ]);
 
             return response()->json([
@@ -233,6 +240,60 @@ class OnuController extends Controller
         }
 
         return ['rows' => $rows, 'reason' => null];
+    }
+
+    private function sanitizeResponseForLogging(mixed $value): mixed
+    {
+        $remainingNodes = 500;
+
+        return $this->sanitizeResponseValue($value, $remainingNodes);
+    }
+
+    private function sanitizeResponseValue(
+        mixed $value,
+        int &$remainingNodes,
+        string|int|null $key = null,
+        int $depth = 0,
+    ): mixed {
+        if (
+            is_string($key)
+            && preg_match('/password|passphrase|\\bpwd\\b|token|secret|authorization|credential|username|phone|email|address|contact|external[_-]?id|serial|(^|_)sn($|_)|mac|latitude|longitude|(^|_)ip($|_)|(^|_)name($|_)/i', $key)
+        ) {
+            return '[REDACTED]';
+        }
+
+        if ($remainingNodes <= 0) {
+            return '[TRUNCATED]';
+        }
+        $remainingNodes--;
+
+        if ($depth >= 6) {
+            return is_array($value) ? '[MAX_DEPTH]' : $value;
+        }
+
+        if (! is_array($value)) {
+            return is_string($value) && strlen($value) > 256
+                ? substr($value, 0, 256).'[TRUNCATED]'
+                : $value;
+        }
+
+        $sanitized = [];
+        foreach ($value as $itemKey => $item) {
+            if ($remainingNodes <= 0) {
+                $sanitized['__truncated_items'] = count($value) - count($sanitized);
+
+                break;
+            }
+
+            $sanitized[$itemKey] = $this->sanitizeResponseValue(
+                $item,
+                $remainingNodes,
+                $itemKey,
+                $depth + 1,
+            );
+        }
+
+        return $sanitized;
     }
 
     private function mapOnuDetails(array $onu, int $organizationId): array
