@@ -1016,6 +1016,7 @@ export interface OnuListItem {
 export interface OnuListResponse {
   provider: 'easytech' | 'smartolt';
   onus: OnuListItem[];
+  unconfigured_count?: number;
 }
 
 export const onuApi = {

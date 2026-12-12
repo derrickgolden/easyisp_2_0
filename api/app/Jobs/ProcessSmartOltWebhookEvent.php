@@ -11,7 +11,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class ProcessSmartOltWebhookEvent implements ShouldQueue
@@ -59,11 +58,6 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
         SmartOltWebhookEvent::whereKey($this->eventId)->update([
             'processing_status' => 'failed',
             'error_message' => $exception->getMessage(),
-        ]);
-
-        Log::error('SmartOLT webhook event processing failed.', [
-            'event_id' => $this->eventId,
-            'error' => $exception->getMessage(),
         ]);
     }
 }

@@ -52,6 +52,7 @@ class OnuController extends Controller
             return response()->json([
                 'provider' => 'easytech',
                 'onus' => [],
+                'unconfigured_count' => 0,
             ]);
         }
 
@@ -66,6 +67,7 @@ class OnuController extends Controller
         return response()->json([
             'provider' => 'smartolt',
             'onus' => $this->storedOnus($organization->id),
+            'unconfigured_count' => $this->unconfiguredOnuCount($organization->id),
         ]);
     }
 
@@ -79,6 +81,7 @@ class OnuController extends Controller
             return response()->json([
                 'provider' => 'easytech',
                 'onus' => [],
+                'unconfigured_count' => 0,
             ]);
         }
 
@@ -112,6 +115,17 @@ class OnuController extends Controller
         ['base_url' => $baseUrl, 'token' => $token] = $credentials;
 
         $response = $api->get($baseUrl, $token, '/api/onu/get_all_onus_details');
+        if ($response instanceof JsonResponse) {
+            Log::error('SmartOLT ONU details request failed.', [
+                'organization_id' => $organization->id,
+                'endpoint' => '/api/onu/get_all_onus_details',
+                'status' => $response->getStatusCode(),
+                'message' => $response->getData(true)['message'] ?? 'Unknown request error.',
+            ]);
+
+            return $response;
+        }
+
         Log::info('SmartOLT ONU details request completed.', [
             'organization_id' => $organization->id,
             'endpoint' => '/api/onu/get_all_onus_details',
@@ -119,11 +133,13 @@ class OnuController extends Controller
             'status' => $response->status(),
         ]);
 
-        if ($response instanceof JsonResponse) {
-            return $response;
-        }
-
         if (! $response->successful()) {
+            Log::error('SmartOLT ONU details request returned an unsuccessful response.', [
+                'organization_id' => $organization->id,
+                'endpoint' => '/api/onu/get_all_onus_details',
+                'status' => $response->status(),
+            ]);
+
             if ($response->status() === 429) {
                 return response()->json([
                     'message' => 'SmartOLT rate limit reached. Wait before refreshing again.',
@@ -173,7 +189,16 @@ class OnuController extends Controller
         return response()->json([
             'provider' => 'smartolt',
             'onus' => $this->storedOnus($organization->id),
+            'unconfigured_count' => $this->unconfiguredOnuCount($organization->id),
         ]);
+    }
+
+    private function unconfiguredOnuCount(int $organizationId): int
+    {
+        return DB::table('smartolt_unconfigured_onus')
+            ->where('organization_id', $organizationId)
+            ->distinct()
+            ->count('serial_number');
     }
 
     /**

@@ -42,6 +42,12 @@ class OnuControllerTest extends TestCase
         DB::table('organizations')->insert(['id' => 1]);
 
         (require database_path('migrations/2026_12_12_000000_create_smartolt_onus_table.php'))->up();
+
+        Schema::create('smartolt_unconfigured_onus', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('organization_id');
+            $table->string('serial_number', 100)->nullable();
+        });
     }
 
     public function test_index_reads_cached_onus_without_calling_smartolt(): void
@@ -67,6 +73,22 @@ class OnuControllerTest extends TestCase
         $this->assertSame('Cached ONU', $response->getData(true)['onus'][0]['name']);
         $this->assertSame('53', $response->getData(true)['onus'][0]['olt_id']);
         Http::assertNothingSent();
+    }
+
+    public function test_index_returns_the_distinct_unconfigured_onu_count(): void
+    {
+        $this->prepareDatabase();
+        DB::table('smartolt_unconfigured_onus')->insert([
+            ['organization_id' => 1, 'serial_number' => 'ONU-A'],
+            ['organization_id' => 1, 'serial_number' => 'ONU-A'],
+            ['organization_id' => 1, 'serial_number' => 'ONU-B'],
+            ['organization_id' => 2, 'serial_number' => 'ONU-C'],
+        ]);
+
+        $response = (new OnuController)->index($this->requestWithSmartOltSettings());
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(2, $response->getData(true)['unconfigured_count']);
     }
 
     public function test_refresh_fetches_and_upserts_smartolt_onu_details(): void

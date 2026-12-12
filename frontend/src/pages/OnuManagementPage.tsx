@@ -3,8 +3,35 @@ import { Badge, Card } from '../components/UI';
 import TableScrollModal from '../components/modals/TableScrollModal';
 import { onuApi, type OnuListItem, type OnuListResponse } from '../services/apiService';
 
+const relativeTimeFormatter = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
+
+const formatTimeAgo = (value: string): string => {
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown time';
+  }
+
+  const elapsedSeconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (Math.abs(elapsedSeconds) < 60) {
+    return 'Just now';
+  }
+
+  const units = [
+    { seconds: 31_536_000, unit: 'year' },
+    { seconds: 2_592_000, unit: 'month' },
+    { seconds: 86_400, unit: 'day' },
+    { seconds: 3_600, unit: 'hour' },
+    { seconds: 60, unit: 'minute' },
+  ] as const;
+  const selectedUnit = units.find(({ seconds }) => Math.abs(elapsedSeconds) >= seconds) ?? units[units.length - 1];
+  const amount = Math.floor(Math.abs(elapsedSeconds) / selectedUnit.seconds);
+
+  return relativeTimeFormatter.format(elapsedSeconds > 0 ? -amount : amount, selectedUnit.unit);
+};
+
 export const OnuManagementPage: React.FC = () => {
   const [onus, setOnus] = useState<OnuListItem[]>([]);
+  const [unconfiguredCount, setUnconfiguredCount] = useState(0);
   const [provider, setProvider] = useState<OnuListResponse['provider'] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -28,6 +55,7 @@ export const OnuManagementPage: React.FC = () => {
       const result = refresh ? await onuApi.refresh() : await onuApi.getAll();
       setProvider(result.provider);
       setOnus(result.onus);
+      setUnconfiguredCount(result.unconfigured_count ?? 0);
     } catch (requestError) {
       console.error('Failed to refresh ONU inventory:', requestError);
       setError(requestError instanceof Error ? requestError.message : 'Failed to load ONUs.');
@@ -80,10 +108,24 @@ export const OnuManagementPage: React.FC = () => {
     return filteredOnus.slice(start, start + rowsPerPage);
   }, [filteredOnus, currentPage, rowsPerPage]);
 
-  const onlineCount = onus.filter((onu) => onu.status?.toLowerCase() === 'online').length;
+  const stats = useMemo(() => {
+    const normalizeStatus = (status: string | null) => status
+      ?.trim()
+      .toLowerCase()
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ') ?? '';
+    const statuses = onus.map((onu) => normalizeStatus(onu.status));
+
+    return {
+      online: statuses.filter((status) => status === 'online').length,
+      powerFail: statuses.filter((status) => ['power fail', 'power failure', 'power failed'].includes(status)).length,
+      offline: statuses.filter((status) => status === 'offline').length,
+      unconfigured: unconfiguredCount,
+    };
+  }, [onus, unconfiguredCount]);
 
   return (
-    <section className="space-y-6 p-4 sm:p-6">
+    <section className="space-y-6 ">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">ONU Management</h1>
@@ -113,6 +155,58 @@ export const OnuManagementPage: React.FC = () => {
       {!error && (isLoading || (isRefreshing && onus.length === 0)) && (
         <div role="status" className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-900 dark:text-gray-400">
           Loading ONUs...
+        </div>
+      )}
+
+      {!error && !isLoading && (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="rounded-[2rem] border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex items-center justify-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-green-500">Online</span>
+            </div>
+            <p className="text-center text-3xl font-black leading-none text-green-600 dark:text-green-400">{stats.online}</p>
+          </div>
+
+          <div className="rounded-[2rem] border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex items-center justify-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 2L3 14h7l-1 8 12-14h-7l-1-6z" />
+                </svg>
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-yellow-700 dark:text-yellow-400">Power Fail</span>
+            </div>
+            <p className="text-center text-3xl font-black leading-none text-yellow-700 dark:text-yellow-400">{stats.powerFail}</p>
+          </div>
+
+          <div className="rounded-[2rem] border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex items-center justify-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.3 3.86L1.82 18a2 2 0 001.7 3h16.96a2 2 0 001.7-3L13.7 3.86a2 2 0 00-3.4 0z" />
+                </svg>
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-red-500">Offline/LOS</span>
+            </div>
+            <p className="text-center text-3xl font-black leading-none text-red-600 dark:text-red-400">{stats.offline}</p>
+          </div>
+
+          <div className="rounded-[2rem] border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex items-center justify-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0l8 4m8-4l-8 4m0 0v10" />
+                </svg>
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-blue-500">Unconfigured</span>
+            </div>
+            <p className="text-center text-3xl font-black leading-none text-blue-600 dark:text-blue-400">{stats.unconfigured}</p>
+          </div>
         </div>
       )}
 
@@ -153,7 +247,7 @@ export const OnuManagementPage: React.FC = () => {
               </select>
             </div>
             <p className="text-xs text-gray-400">
-              Showing {filteredOnus.length} of {onus.length} ONUs · {onlineCount} online
+              Showing {filteredOnus.length} of {onus.length} ONUs · {stats.online} online
             </p>
           </div>
 
@@ -162,12 +256,11 @@ export const OnuManagementPage: React.FC = () => {
               <thead className="border-b text-left text-[10px] uppercase tracking-widest text-gray-400 dark:border-slate-800">
                 <tr>
                   <th className="px-6 pb-3">ONU</th>
-                  <th className="px-6 pb-3">PON Type</th>
                   <th className="px-6 pb-3">Status</th>
+                  <th className="px-6 pb-3">Optical</th>
                   <th className="px-6 pb-3">OLT / PON</th>
                   <th className="px-6 pb-3">Location</th>
                   <th className="px-6 pb-3">Internet</th>
-                  <th className="px-6 pb-3">Optical</th>
                 </tr>
               </thead>
               <tbody className="divide-y dark:divide-slate-800">
@@ -181,10 +274,15 @@ export const OnuManagementPage: React.FC = () => {
                     onu.port ? `Port ${onu.port}` : null,
                     onu.onu_number ? `ONU ${onu.onu_number}` : null,
                   ].filter(Boolean).join(' / ');
-                  const opticalValues = [
-                    onu.rx_1490 ? `1490: ${onu.rx_1490}` : null,
-                    onu.rx_1310 ? `1310: ${onu.rx_1310}` : null,
-                  ].filter(Boolean);
+                  const signalQuality = onu.signal_quality?.trim() || 'Unknown';
+                  const normalizedSignalQuality = signalQuality.toLowerCase().replace(/[_-]+/g, ' ');
+                  const signalQualityClasses = /poor|weak|bad|low/.test(normalizedSignalQuality)
+                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                    : /fair|moderate|average/.test(normalizedSignalQuality)
+                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                      : /good|excellent/.test(normalizedSignalQuality)
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
 
                   return (
                     <tr
@@ -197,17 +295,38 @@ export const OnuManagementPage: React.FC = () => {
                         <p className="mt-1 text-xs text-gray-500">{onu.serial_number || 'No serial number'}</p>
                       </td>
                       <td className="px-6 py-4">
-                        <p className="font-medium uppercase text-gray-800 dark:text-gray-200">{onu.pon_type || '—'}</p>
-                        <p className="mt-1 text-xs text-gray-500">{onu.gpon_channel || 'No GPON channel'}</p>
-                      </td>
-                      <td className="px-6 py-4">
                         <Badge variant={statusVariant}>{onu.status || 'Unknown'}</Badge>
                         {onu.admin_status && (
                           <p className="mt-1 text-[10px] text-gray-500">Admin: {onu.admin_status}</p>
                         )}
                         {onu.status_changed_at && (
-                          <p className="mt-1 text-[10px] text-gray-500">Changed: {onu.status_changed_at}</p>
+                          <p className="mt-1 text-[10px] text-gray-500">Changed: {formatTimeAgo(onu.status_changed_at)}</p>
                         )}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex flex-col items-start gap-2">
+                          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${signalQualityClasses}`}>
+                            {signalQuality}
+                          </span>
+                          {(onu.rx_1490 || onu.rx_1310) ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {onu.rx_1490 && (
+                                <span className="text-[10px]">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-100">1490:</span>{' '}
+                                  <span className=" font-bold text-cyan-700 dark:text-cyan-300">{onu.rx_1490}</span>
+                                </span>
+                              )}
+                              {onu.rx_1310 && (
+                                <span className="text-[10px]">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-100">1310:</span>{' '}
+                                  <span className="font-bold text-violet-700 dark:text-violet-300">{onu.rx_1310}</span>
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-500">No RX readings</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4">
                         <p className="font-medium text-gray-800 dark:text-gray-200">{onu.olt_name || (onu.olt_id ? `OLT ${onu.olt_id}` : '—')}</p>
@@ -227,21 +346,16 @@ export const OnuManagementPage: React.FC = () => {
                       </td>
                       <td className="px-6 py-4">
                         <p className="font-mono text-xs font-semibold text-gray-800 dark:text-gray-200">{onu.pppoe_username || '—'}</p>
-                        <p className="mt-1 text-xs text-gray-500">{onu.ip_address || 'No IP address'}</p>
                         {(onu.mode || onu.wan_mode) && (
                           <p className="mt-1 text-[10px] text-gray-500">{[onu.mode, onu.wan_mode].filter(Boolean).join(' · ')}</p>
                         )}
                         {onu.vlan && <p className="mt-1 text-[10px] text-gray-400">VLAN {onu.vlan}</p>}
                       </td>
-                      <td className="px-6 py-4">
-                        <p className="font-medium text-gray-800 dark:text-gray-200">{onu.signal_quality || 'Unknown'}</p>
-                        <p className="mt-1 text-xs text-gray-500">{opticalValues.length > 0 ? opticalValues.join(' · ') : 'No RX readings'}</p>
-                      </td>
                     </tr>
                   );
                 }) : (
                   <tr>
-                    <td colSpan={7} className="py-16 text-center text-gray-400 italic">
+                    <td colSpan={6} className="py-16 text-center text-gray-400 italic">
                       No ONUs match the current search or status filter.
                     </td>
                   </tr>

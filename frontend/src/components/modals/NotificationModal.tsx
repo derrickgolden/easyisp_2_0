@@ -150,9 +150,7 @@ const NotificationModal: FC<NotificationModalProps> = ({
         const items: ApiNotification[] = Array.isArray(notificationsResult.value?.data)
           ? notificationsResult.value.data
           : [];
-        items.forEach(notification => {
-          console.log('Processing notification:', notification);
-          
+        items.forEach(notification => {          
           const isSite = notification.type === 'site_status';
           const isOffline = isSite && notification.data?.status === 'offline';
           const severity = getNotificationSeverity(notification.data?.severity);
