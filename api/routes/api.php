@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\HotspotDashboardController;
 use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\MikrotikController;
 use App\Http\Controllers\Api\OltController;
+use App\Http\Controllers\Api\OnuController;
 use App\Http\Controllers\Api\SmartOltWebhookController;
 use App\Http\Controllers\Api\SmartOltWebhookEventController;
 use App\Http\Controllers\Api\PortalContextController;
@@ -187,7 +188,8 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     Route::get('/olts', [OltController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
     Route::post('/olts/refresh', [OltController::class, 'refresh'])->middleware(['permission:view-olt', 'throttle:30,1']);
     Route::get('/smartolt/webhook-events', [SmartOltWebhookEventController::class, 'index'])->middleware(['permission:view-olt', 'throttle:30,1']);
-    Route::get('/onus', [OltController::class, 'onus'])->middleware(['permission:view-onu', 'throttle:30,1']);
+    Route::get('/onus', [OnuController::class, 'index'])->middleware(['permission:view-onu', 'throttle:30,1']);
+    Route::post('/onus/refresh', [OnuController::class, 'refresh'])->middleware(['permission:view-onu', 'throttle:30,1']);
     Route::get('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'index']);
     Route::post('/organization/payment-gateways', [OrganizationPaymentGatewayController::class, 'store']);
     Route::get('/organization/license-billing', [OrganizationController::class, 'licenseBilling']);

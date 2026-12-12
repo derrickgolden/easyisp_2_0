@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Client\ConnectionException;
+use App\Services\SmartOltApiClient;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class OltController extends Controller
 {
@@ -77,11 +77,22 @@ class OltController extends Controller
         }
 
         if ($provider !== 'smartolt') {
+            Log::error('OLT refresh failed because the configured provider is unsupported.', [
+                'organization_id' => $organization?->id,
+                'provider' => $provider,
+            ]);
+
             return response()->json(['message' => 'The configured OLT provider is not supported.'], 422);
         }
 
         $credentials = $this->smartOltCredentials($config);
         if ($credentials instanceof JsonResponse) {
+            Log::error('SmartOLT OLT refresh could not validate its credentials.', [
+                'organization_id' => $organization?->id,
+                'status' => $credentials->getStatusCode(),
+                'message' => $credentials->getData(true)['message'] ?? 'Unknown credential error.',
+            ]);
+
             return $credentials;
         }
 
@@ -89,10 +100,23 @@ class OltController extends Controller
 
         $response = $this->smartOltGet($baseUrl, $token, '/api/system/get_olts');
         if ($response instanceof JsonResponse) {
+            Log::error('SmartOLT OLT list request failed.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/system/get_olts',
+                'status' => $response->getStatusCode(),
+                'message' => $response->getData(true)['message'] ?? 'Unknown request error.',
+            ]);
+
             return $response;
         }
 
         if (! $response->successful()) {
+            Log::error('SmartOLT OLT list request returned an unsuccessful response.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/system/get_olts',
+                'status' => $response->status(),
+            ]);
+
             $message = in_array($response->status(), [401, 403], true)
                 ? 'SmartOLT rejected the request. Check the API token.'
                 : 'SmartOLT returned an HTTP '.$response->status().' error.';
@@ -111,6 +135,11 @@ class OltController extends Controller
             || ($payload['response'] ?? true) === false
             || ! is_array($oltRows)
         ) {
+            Log::error('SmartOLT returned an invalid OLT list response.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/system/get_olts',
+            ]);
+
             return response()->json([
                 'message' => 'SmartOLT returned an invalid OLT list response.',
             ], 502);
@@ -118,10 +147,23 @@ class OltController extends Controller
 
         $telemetryResponse = $this->smartOltGet($baseUrl, $token, '/api/olt/get_olts_uptime_and_env_temperature');
         if ($telemetryResponse instanceof JsonResponse) {
+            Log::error('SmartOLT OLT telemetry request failed.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/olt/get_olts_uptime_and_env_temperature',
+                'status' => $telemetryResponse->getStatusCode(),
+                'message' => $telemetryResponse->getData(true)['message'] ?? 'Unknown request error.',
+            ]);
+
             return $telemetryResponse;
         }
 
         if (! $telemetryResponse->successful()) {
+            Log::error('SmartOLT OLT telemetry request returned an unsuccessful response.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/olt/get_olts_uptime_and_env_temperature',
+                'status' => $telemetryResponse->status(),
+            ]);
+
             return response()->json([
                 'message' => 'SmartOLT could not retrieve OLT uptime and environment data.',
             ], 502);
@@ -138,6 +180,11 @@ class OltController extends Controller
             || ($telemetryPayload['status'] ?? false) !== true
             || ! is_array($telemetryRows)
         ) {
+            Log::error('SmartOLT returned an invalid OLT telemetry response.', [
+                'organization_id' => $organization?->id,
+                'endpoint' => '/api/olt/get_olts_uptime_and_env_temperature',
+            ]);
+
             return response()->json([
                 'message' => 'SmartOLT returned an invalid OLT uptime and environment response.',
             ], 502);
@@ -238,158 +285,13 @@ class OltController extends Controller
         ]);
     }
 
-    public function onus(Request $request): JsonResponse
-    {
-        $organization = $request->user()->organization;
-        $settings = $organization?->settings ?? [];
-        $config = $settings['olt-gateway'] ?? [];
-        $provider = $config['provider'] ?? 'easytech';
-
-        if ($provider === 'easytech') {
-            return response()->json([
-                'provider' => 'easytech',
-                'onus' => [],
-            ]);
-        }
-
-        if ($provider !== 'smartolt') {
-            return response()->json(['message' => 'The configured OLT provider is not supported.'], 422);
-        }
-
-        $credentials = $this->smartOltCredentials($config);
-        if ($credentials instanceof JsonResponse) {
-            return $credentials;
-        }
-
-        ['base_url' => $baseUrl, 'token' => $token] = $credentials;
-
-        $response = $this->smartOltGet($baseUrl, $token, '/api/onu/get_onus_statuses');
-        if ($response instanceof JsonResponse) {
-            return $response;
-        }
-
-        if (! $response->successful()) {
-            $message = in_array($response->status(), [401, 403], true)
-                ? 'SmartOLT rejected the request. Check the API token.'
-                : 'SmartOLT returned an HTTP '.$response->status().' error.';
-
-            return response()->json(['message' => $message], 502);
-        }
-
-        $payload = $response->json();
-        $onuRows = is_array($payload)
-            ? ($payload['response'] ?? null)
-            : null;
-
-        if (
-            ! is_array($payload)
-            || ($payload['status'] ?? false) !== true
-            || ! is_array($onuRows)
-        ) {
-            return response()->json([
-                'message' => 'SmartOLT returned an invalid ONU status response.',
-            ], 502);
-        }
-
-        $onus = collect($onuRows)
-            ->filter(fn ($onu) => is_array($onu))
-            ->map(function (array $onu, int|string $index): array {
-                $fallbackIndex = $index + 1;
-                $externalId = $this->optionalString($onu, 'unique_external_id');
-                $serialNumber = $this->optionalString($onu, 'sn');
-
-                return [
-                    'id' => (string) ($externalId ?? $serialNumber ?? $fallbackIndex),
-                    'external_id' => $externalId,
-                    'serial_number' => $serialNumber,
-                    'name' => $this->optionalString($onu, 'name') ?? 'ONU '.$fallbackIndex,
-                    'olt_id' => $this->optionalString($onu, 'olt_id'),
-                    'board' => $this->optionalString($onu, 'board'),
-                    'port' => $this->optionalString($onu, 'port'),
-                    'onu_number' => $this->optionalString($onu, 'onu'),
-                    'zone_id' => $this->optionalString($onu, 'zone_id'),
-                    'address' => $this->optionalString($onu, 'address'),
-                    'contact' => $this->optionalString($onu, 'contact'),
-                    'odb_id' => $this->optionalString($onu, 'odb_id'),
-                    'status' => $this->optionalString($onu, 'status'),
-                    'last_status_change' => $this->optionalString($onu, 'last_status_change'),
-                ];
-            })
-            ->values()
-            ->all();
-
-        return response()->json([
-            'provider' => 'smartolt',
-            'onus' => $onus,
-        ]);
-    }
-
     private function smartOltCredentials(array $config): array|JsonResponse
     {
-        $baseUrl = trim((string) ($config['smartolt_api_url'] ?? ''));
-        $token = trim((string) ($config['smartolt_api_token'] ?? ''));
-
-        if ($baseUrl === '' || $token === '') {
-            return response()->json([
-                'message' => 'Configure the SmartOLT API URL and token in OLT Gateway settings.',
-            ], 422);
-        }
-
-        $urlParts = parse_url($baseUrl);
-        if (! is_array($urlParts) || ! filter_var($baseUrl, FILTER_VALIDATE_URL)) {
-            return response()->json([
-                'message' => 'The SmartOLT URL must be an HTTPS SmartOLT account URL.',
-            ], 422);
-        }
-
-        $host = strtolower($urlParts['host'] ?? '');
-        $isSmartOltHost = $host === 'smartolt.com' || str_ends_with($host, '.smartolt.com');
-        $hasUnsupportedUrlParts = isset($urlParts['user'])
-            || isset($urlParts['pass'])
-            || isset($urlParts['query'])
-            || isset($urlParts['fragment'])
-            || (isset($urlParts['path']) && ! in_array($urlParts['path'], ['', '/'], true))
-            || (isset($urlParts['port']) && $urlParts['port'] !== 443);
-
-        if (
-            ($urlParts['scheme'] ?? '') !== 'https'
-            || ! $isSmartOltHost
-            || $hasUnsupportedUrlParts
-        ) {
-            return response()->json([
-                'message' => 'The SmartOLT URL must be an HTTPS SmartOLT account URL.',
-            ], 422);
-        }
-
-        return [
-            'base_url' => $baseUrl,
-            'token' => $token,
-        ];
-    }
-
-    private function optionalString(array $values, string $key): ?string
-    {
-        if (! isset($values[$key]) || ! is_scalar($values[$key])) {
-            return null;
-        }
-
-        $value = trim((string) $values[$key]);
-
-        return $value !== '' ? $value : null;
+        return app(SmartOltApiClient::class)->credentials($config);
     }
 
     private function smartOltGet(string $baseUrl, string $token, string $endpoint): Response|JsonResponse
     {
-        try {
-            return Http::withHeaders(['X-Token' => $token])
-                ->acceptJson()
-                ->connectTimeout(5)
-                ->timeout(15)
-                ->get(rtrim($baseUrl, '/').$endpoint);
-        } catch (ConnectionException) {
-            return response()->json([
-                'message' => 'Could not connect to SmartOLT. Check the URL and try again.',
-            ], 502);
-        }
+        return app(SmartOltApiClient::class)->get($baseUrl, $token, $endpoint);
     }
 }

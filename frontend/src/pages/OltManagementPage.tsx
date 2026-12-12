@@ -19,6 +19,7 @@ export const OltManagementPage: React.FC = () => {
       setProvider(result.provider);
       setOlts(result.olts);
     } catch (requestError) {
+      console.error('Failed to refresh OLT inventory:', requestError);
       setError(requestError instanceof Error ? requestError.message : 'Failed to load OLTs.');
     } finally {
       setIsLoading(false);
@@ -33,6 +34,7 @@ export const OltManagementPage: React.FC = () => {
       const result = await oltApi.getWebhookEvents();
       setWebhookEvents(result.events);
     } catch (requestError) {
+      console.error('Failed to load SmartOLT webhook events:', requestError);
       setEventsError(requestError instanceof Error ? requestError.message : 'Failed to load SmartOLT webhook events.');
     } finally {
       setAreEventsLoading(false);

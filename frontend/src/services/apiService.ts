@@ -3,8 +3,8 @@ import axios, { AxiosInstance, AxiosError } from 'axios';
 import { get } from 'node:http';
 import type { HotspotCustomerDevice, TechnicalSpecs } from '../types';
 
-// const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
-const API_BASE_URL = 'https://isp.easytech.africa/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+// const API_BASE_URL = 'https://isp.easytech.africa/api';
 
 export interface ApiResponse<T> {
   message?: string;
@@ -984,16 +984,33 @@ export interface OnuListItem {
   external_id: string | null;
   serial_number: string | null;
   name: string;
+  onu_type_name: string | null;
+  pon_type: string | null;
+  gpon_channel: string | null;
   olt_id: string | null;
+  olt_name: string | null;
   board: string | null;
   port: string | null;
   onu_number: string | null;
   zone_id: string | null;
+  zone_name: string | null;
   address: string | null;
   contact: string | null;
+  odb_name: string | null;
+  odb_port: string | null;
+  vlan: string | null;
+  mode: string | null;
+  wan_mode: string | null;
+  pppoe_username: string | null;
+  ip_address: string | null;
   odb_id: string | null;
   status: string | null;
+  admin_status: string | null;
+  status_changed_at: string | null;
   last_status_change: string | null;
+  signal_quality: string | null;
+  rx_1310: string | null;
+  rx_1490: string | null;
 }
 
 export interface OnuListResponse {
@@ -1004,6 +1021,10 @@ export interface OnuListResponse {
 export const onuApi = {
   getAll: async (): Promise<OnuListResponse> => {
     const response = await axiosInstance.get<OnuListResponse>('/onus');
+    return response.data;
+  },
+  refresh: async (): Promise<OnuListResponse> => {
+    const response = await axiosInstance.post<OnuListResponse>('/onus/refresh');
     return response.data;
   },
 };

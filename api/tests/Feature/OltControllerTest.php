@@ -10,6 +10,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -233,95 +234,10 @@ class OltControllerTest extends TestCase
         ]);
     }
 
-    public function test_smartolt_provider_fetches_and_normalizes_onu_statuses(): void
-    {
-        Http::fake([
-            'https://isp.smartolt.com/api/onu/get_onus_statuses' => Http::response([
-                'status' => true,
-                'response' => [[
-                    'unique_external_id' => 'test1',
-                    'sn' => 'ZTEGC1D48C98',
-                    'olt_id' => '53',
-                    'board' => '0',
-                    'port' => '3',
-                    'onu' => '20',
-                    'zone_id' => '1',
-                    'name' => 'test 1',
-                    'address' => '',
-                    'contact' => '',
-                    'odb_id' => null,
-                    'status' => 'Online',
-                    'last_status_change' => '2025-12-30 12:00:00',
-                ], [
-                    'unique_external_id' => 'test2',
-                    'sn' => 'ZTEGC171A71A',
-                    'olt_id' => '53',
-                    'board' => '1',
-                    'port' => '4',
-                    'onu' => '4',
-                    'zone_id' => '1',
-                    'name' => 'test 2',
-                    'address' => '',
-                    'contact' => '',
-                    'odb_id' => null,
-                    'status' => 'Offline',
-                    'last_status_change' => '2025-12-30 12:00:00',
-                ]],
-            ]),
-        ]);
-
-        $response = (new OltController)->onus($this->requestWithOrganization([
-            'olt-gateway' => [
-                'provider' => 'smartolt',
-                'smartolt_api_url' => 'https://isp.smartolt.com',
-                'smartolt_api_token' => 'test-token',
-            ],
-        ]));
-
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame([
-            'provider' => 'smartolt',
-            'onus' => [[
-                'id' => 'test1',
-                'external_id' => 'test1',
-                'serial_number' => 'ZTEGC1D48C98',
-                'name' => 'test 1',
-                'olt_id' => '53',
-                'board' => '0',
-                'port' => '3',
-                'onu_number' => '20',
-                'zone_id' => '1',
-                'address' => null,
-                'contact' => null,
-                'odb_id' => null,
-                'status' => 'Online',
-                'last_status_change' => '2025-12-30 12:00:00',
-            ], [
-                'id' => 'test2',
-                'external_id' => 'test2',
-                'serial_number' => 'ZTEGC171A71A',
-                'name' => 'test 2',
-                'olt_id' => '53',
-                'board' => '1',
-                'port' => '4',
-                'onu_number' => '4',
-                'zone_id' => '1',
-                'address' => null,
-                'contact' => null,
-                'odb_id' => null,
-                'status' => 'Offline',
-                'last_status_change' => '2025-12-30 12:00:00',
-            ]],
-        ], $response->getData(true));
-
-        Http::assertSent(fn (ClientRequest $request) => $request->url() === 'https://isp.smartolt.com/api/onu/get_onus_statuses'
-            && $request->hasHeader('X-Token', 'test-token')
-        );
-    }
-
     public function test_smartolt_provider_requires_a_valid_account_url_and_token(): void
     {
         Http::fake();
+        Log::spy();
 
         $response = (new OltController)->refresh($this->requestWithOrganization([
             'olt-gateway' => [
@@ -333,6 +249,12 @@ class OltControllerTest extends TestCase
 
         $this->assertSame(422, $response->getStatusCode());
         Http::assertNothingSent();
+        Log::shouldHaveReceived('error')->once()->withArgs(
+            fn (string $message, array $context): bool => $message === 'SmartOLT OLT refresh could not validate its credentials.'
+                && $context['organization_id'] === 1
+                && $context['status'] === 422
+                && ! array_key_exists('token', $context),
+        );
     }
 
     public function test_organization_settings_responses_do_not_include_olt_secrets(): void
