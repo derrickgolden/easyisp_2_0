@@ -6,7 +6,7 @@ import { usePermissions } from '@/src/hooks/usePermissions';
 import type { Customer, TechnicalSpecs } from '@/src/types';
 
 export const TechnicalSpecCard = ({technicalSpecs, customer, revokeSession, onRefresh, isRevokingSession}: 
-  { technicalSpecs?: TechnicalSpecs; 
+  { technicalSpecs?: TechnicalSpecs | undefined; 
     customer: Customer; 
     revokeSession: (params: { customerId: string; radiusUsername: string }, macAddress: string) => Promise<void>; 
     onRefresh: () => Promise<void>, 

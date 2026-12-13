@@ -3,8 +3,8 @@ import axios, { AxiosInstance, AxiosError } from 'axios';
 import { get } from 'node:http';
 import type { HotspotCustomerDevice, TechnicalSpecs } from '../types';
 
-// const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
-const API_BASE_URL = 'https://isp.easytech.africa/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+// const API_BASE_URL = 'https://isp.easytech.africa/api';
 
 export interface ApiResponse<T> {
   message?: string;
@@ -1019,10 +1019,31 @@ export interface OnuListResponse {
   unconfigured_count?: number;
 }
 
+export interface UnconfiguredOnu {
+  id: number;
+  serial_number: string | null;
+  onu_number: string | null;
+  port: number | null;
+  board: number | null;
+  olt_id: string | null;
+  onu_type_name: string | null;
+  pon_description: string | null;
+  last_seen_at: string | null;
+  event_occurred_at: string | null;
+}
+
 export const onuApi = {
   getAll: async (): Promise<OnuListResponse> => {
     const response = await axiosInstance.get<OnuListResponse>('/onus');
     return response.data;
+  },
+  getUnconfigured: async (): Promise<{ onus: UnconfiguredOnu[] }> => {
+    const response = await axiosInstance.get<{ onus?: UnconfiguredOnu[] }>('/onus/unconfigured');
+    const onus = response.data?.onus;
+    if (!Array.isArray(onus)) {
+      throw new Error('Invalid response while loading unconfigured ONUs.');
+    }
+    return { onus };
   },
   refresh: async (): Promise<OnuListResponse> => {
     const response = await axiosInstance.post<OnuListResponse>('/onus/refresh');

@@ -4,7 +4,7 @@ import { Card, Badge, Modal } from '../components/UI';
 import { Customer, Payment, TechnicalSpecs } from '../types';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CustomerModal } from '../components/modals/CustomerModal';
-import { customersApi, hotspotPaymentsApi, paymentsApi } from '../services/apiService';
+import { customersApi, hotspotCustomersApi, hotspotPaymentsApi, paymentsApi } from '../services/apiService';
 import { useCustomerActions } from '../hooks/useCustomerActions';
 import { DirectDepositModal } from '../components/modals/DirectDepositModal';
 import { TechnicalSpecCard } from '../components/cards/customerDetailsCards.tsx/TechnicalSpecsCard';
@@ -17,6 +17,8 @@ import SmsLogsCard from '../components/cards/customerDetailsCards.tsx/SmsLogsCar
 import { usePermissions } from '../hooks/usePermissions';
 import { PriceOverrideModal } from '../components/modals/PriceOverrideModal.tsx';
 import { formatPhone, isMobileDevice } from '../utils/callFactionality.ts';
+import { UnconfiguredOnuCard } from '../components/cards/customerDetailsCards.tsx/UnconfiguredOnuCard.tsx';
+import { toast } from 'sonner';
 
 interface CustomerDetailPageProps {}
 
@@ -29,6 +31,7 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [technicalSpecs, setTechnicalSpecs] = useState<TechnicalSpecs>();
+  const [isRevokingSession, setIsRevokingSession] = useState(false);
   const [isChangeDateModalOpen, setIsChangeDateModalOpen] = useState({open: false, type:''});
   const [isPriceOverrideModalOpen, setIsPriceOverrideModalOpen] = useState(false);
   const [callApi, setCallApi] = useState(false);
@@ -89,6 +92,29 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = () => {
       setTechnicalSpecs(response);
     } catch (err: any) {
       console.error('Failed to fetch technical specs:', err);
+    }
+  };
+
+  const revokeSession = async (
+    { customerId: sessionCustomerId, radiusUsername }: { customerId: string; radiusUsername: string },
+    macAddress: string
+  ) => {
+    if (isRevokingSession) return;
+
+    if (radiusUsername === macAddress) {
+      toast.error('Cannot revoke mac session for a primary device.');
+      return;
+    }
+
+    setIsRevokingSession(true);
+    try {
+      toast.warning('PPPoE clients can not be revoked. Only hotspot sessions can be revoked.');
+    } catch (error) {
+      console.error('Error revoking hotspot session:', error);
+      toast.error('Failed to revoke session.');
+    } finally {
+      setCallApi(prev => !prev);
+      setIsRevokingSession(false);
     }
   };
 
@@ -335,10 +361,16 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = () => {
             </div>
           </div>
 
+          <UnconfiguredOnuCard 
+            technicalSpecs={technicalSpecs} 
+          />
+
           <div className='lg:hidden'>
             <TechnicalSpecCard 
               technicalSpecs={technicalSpecs} 
               customer={customer}
+              revokeSession={revokeSession}
+              isRevokingSession={isRevokingSession}
               onRefresh={async () => { await fetchTechnicalSpecs(); }}
             />
           </div>
@@ -506,6 +538,8 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = () => {
             <TechnicalSpecCard 
               technicalSpecs={technicalSpecs} 
               customer={customer}
+              revokeSession={revokeSession}
+              isRevokingSession={isRevokingSession}
               onRefresh={async () => { await fetchTechnicalSpecs(); }}
             />
           </div>

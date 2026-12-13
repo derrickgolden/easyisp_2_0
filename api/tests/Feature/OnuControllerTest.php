@@ -47,6 +47,14 @@ class OnuControllerTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('organization_id');
             $table->string('serial_number', 100)->nullable();
+            $table->string('onu_number', 32)->nullable();
+            $table->unsignedInteger('port')->nullable();
+            $table->unsignedInteger('board')->nullable();
+            $table->string('olt_id', 100)->nullable();
+            $table->string('onu_type_name')->nullable();
+            $table->text('pon_description')->nullable();
+            $table->timestamp('last_seen_at')->nullable();
+            $table->timestamp('event_occurred_at')->nullable();
         });
     }
 
@@ -89,6 +97,25 @@ class OnuControllerTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame(2, $response->getData(true)['unconfigured_count']);
+    }
+
+    public function test_unconfigured_returns_latest_distinct_onus_for_the_organization(): void
+    {
+        $this->prepareDatabase();
+        DB::table('smartolt_unconfigured_onus')->insert([
+            ['organization_id' => 1, 'serial_number' => 'ONU-A', 'onu_number' => '1'],
+            ['organization_id' => 1, 'serial_number' => 'ONU-A', 'onu_number' => '2'],
+            ['organization_id' => 1, 'serial_number' => 'ONU-B', 'onu_number' => '3'],
+            ['organization_id' => 2, 'serial_number' => 'ONU-C', 'onu_number' => '4'],
+        ]);
+
+        $response = (new OnuController)->unconfigured($this->requestWithSmartOltSettings());
+        $onus = $response->getData(true)['onus'];
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertCount(2, $onus);
+        $this->assertSame(['ONU-A', 'ONU-B'], array_column($onus, 'serial_number'));
+        $this->assertSame('2', $onus[0]['onu_number']);
     }
 
     public function test_refresh_fetches_and_upserts_smartolt_onu_details(): void

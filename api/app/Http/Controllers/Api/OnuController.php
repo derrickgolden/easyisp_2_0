@@ -71,6 +71,48 @@ class OnuController extends Controller
         ]);
     }
 
+    public function unconfigured(Request $request): JsonResponse
+    {
+        $organization = $request->user()->organization;
+        $config = ($organization?->settings ?? [])['olt-gateway'] ?? [];
+        $provider = $config['provider'] ?? 'easytech';
+
+        if ($provider === 'easytech') {
+            return response()->json(['onus' => []]);
+        }
+
+        if ($provider !== 'smartolt') {
+            return response()->json(['message' => 'The configured OLT provider is not supported.'], 422);
+        }
+
+        if ($organization === null) {
+            return response()->json(['message' => 'An organization is required to load ONUs.'], 422);
+        }
+
+        $latestOnuIds = DB::table('smartolt_unconfigured_onus')
+            ->where('organization_id', $organization->id)
+            ->selectRaw('MAX(id)')
+            ->groupBy('serial_number');
+
+        return response()->json([
+            'onus' => DB::table('smartolt_unconfigured_onus')
+                ->whereIn('id', $latestOnuIds)
+                ->orderBy('serial_number')
+                ->get([
+                    'id',
+                    'serial_number',
+                    'onu_number',
+                    'port',
+                    'board',
+                    'olt_id',
+                    'onu_type_name',
+                    'pon_description',
+                    'last_seen_at',
+                    'event_occurred_at',
+                ]),
+        ]);
+    }
+
     public function refresh(Request $request): JsonResponse
     {
         $organization = $request->user()->organization;
