@@ -40,6 +40,7 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
             'onu.status_changed',
             'onu.signal_reading',
             'onu.rx1490_reading',
+            'onu.signal_changed',
             'onu.updated',
         ], true)) {
             return;
@@ -52,7 +53,11 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
                 $onuStatusChangedHandler->handle($event);
             } elseif ($event->event_type === 'onu.updated') {
                 $onuUpdatedHandler->handle($event);
-            } elseif ($event->event_type === 'onu.signal_reading' || $event->event_type === 'onu.rx1490_reading') {
+            } elseif (in_array($event->event_type, [
+                'onu.signal_reading',
+                'onu.rx1490_reading',
+                'onu.signal_changed',
+            ], true)) {
                 $onuSignalReadingHandler->handle($event);
             }
 

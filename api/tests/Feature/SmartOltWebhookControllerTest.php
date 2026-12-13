@@ -588,6 +588,72 @@ class SmartOltWebhookControllerTest extends TestCase
         ]);
     }
 
+    public function test_it_updates_signal_fields_from_signal_changed_events(): void
+    {
+        $this->withoutMiddleware();
+
+        DB::table('smartolt_onus')->insert([
+            'organization_id' => 1,
+            'unique_external_id' => 'HWTC35623D12',
+            'sn' => 'HWTC35623D12',
+            'name' => 'Millicent Vaati',
+            'onu_number' => '8',
+            'olt_id' => '1',
+            'board' => '1',
+            'port' => '0',
+            'rx_1310' => -24.21,
+            'signal_quality' => 'Very good',
+            'signal_updated_at' => '2026-12-12 22:27:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $payload = [
+            'data' => [
+                'onus' => [[
+                    'sn' => 'HWTC35623D12',
+                    'onu' => '8',
+                    'band' => 'Very good',
+                    'name' => 'Millicent Vaati',
+                    'port' => '0',
+                    'board' => '1',
+                    'delta' => 4.62,
+                    'olt_id' => '1',
+                    'rx1310' => -19.59,
+                    'prev_band' => 'Very good',
+                    'reading_at' => '2026-12-12 23:27:54',
+                    'prev_rx1310' => -24.21,
+                    'unique_external_id' => 'HWTC35623D12',
+                ]],
+            ],
+            'type' => 'onu.signal_changed',
+            'timestamp' => '2026-12-12T20:27:57Z',
+        ];
+
+        $this->postSignedEvent($payload, 'signal-changed-event')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => false]);
+
+        $event = SmartOltWebhookEvent::where('event_id', 'signal-changed-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'sn' => 'HWTC35623D12',
+            'rx_1310' => -19.59,
+            'signal_quality' => 'Very good',
+            'signal_updated_at' => '2026-12-12 23:27:54',
+        ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $event->id,
+            'processing_status' => 'processed',
+        ]);
+    }
+
     private function postSignedEvent(array $payload, string $eventId, ?string $signatureOverride = null)
     {
         $rawPayload = json_encode($payload, JSON_THROW_ON_ERROR);
