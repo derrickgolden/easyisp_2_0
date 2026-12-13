@@ -7,8 +7,10 @@ use App\Models\Organization;
 use App\Models\SmartOltWebhookEvent;
 use App\Services\OnuSignalReadingHandler;
 use App\Services\OnuStatusChangedHandler;
+use App\Services\OnuUpdatedHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -92,7 +94,28 @@ class SmartOltWebhookControllerTest extends TestCase
             $table->string('board', 32)->nullable();
             $table->string('port', 32)->nullable();
             $table->string('onu_number', 32)->nullable();
+            $table->string('catv', 32)->nullable();
+            $table->string('dns1', 45)->nullable();
+            $table->string('dns2', 45)->nullable();
+            $table->string('mode', 64)->nullable();
+            $table->text('address')->nullable();
+            $table->string('contact')->nullable();
+            $table->string('zone_id', 100)->nullable();
+            $table->string('odb_name')->nullable();
+            $table->string('olt_name')->nullable();
+            $table->text('password')->nullable();
+            $table->string('pon_type', 32)->nullable();
+            $table->string('pppoe_username')->nullable();
+            $table->string('wan_mode', 100)->nullable();
+            $table->string('zone_name')->nullable();
+            $table->string('ip_address', 45)->nullable();
+            $table->string('subnet_mask', 45)->nullable();
+            $table->string('onu_type_id', 100)->nullable();
+            $table->string('onu_type_name')->nullable();
+            $table->string('default_gateway', 45)->nullable();
             $table->string('status', 32)->nullable();
+            $table->string('admin_status', 32)->nullable();
+            $table->dateTime('authorization_date')->nullable();
             $table->timestamp('status_changed_at')->nullable();
             $table->decimal('rx_1310', 8, 2)->nullable();
             $table->decimal('rx_1490', 8, 2)->nullable();
@@ -196,6 +219,7 @@ class SmartOltWebhookControllerTest extends TestCase
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
             app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
         );
 
         $this->postSignedEvent($payload, 'smartolt-unconfigured-event-1')
@@ -262,6 +286,7 @@ class SmartOltWebhookControllerTest extends TestCase
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
             app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -299,6 +324,7 @@ class SmartOltWebhookControllerTest extends TestCase
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
             app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -375,6 +401,7 @@ class SmartOltWebhookControllerTest extends TestCase
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
             app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -440,6 +467,7 @@ class SmartOltWebhookControllerTest extends TestCase
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
             app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -452,6 +480,108 @@ class SmartOltWebhookControllerTest extends TestCase
             'rx_1490' => -10.27,
             'signal_updated_at' => '2026-12-12 16:03:01',
         ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $event->id,
+            'processing_status' => 'processed',
+        ]);
+    }
+
+    public function test_it_updates_stored_onu_fields_from_onu_updated_events(): void
+    {
+        $this->withoutMiddleware();
+
+        DB::table('smartolt_onus')->insert([
+            'organization_id' => 1,
+            'unique_external_id' => 'RTEGC5EB2F41',
+            'sn' => 'RTEGC5EB2F41',
+            'status' => 'Online',
+            'rx_1490' => -10.27,
+            'ip_address' => '192.0.2.10',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $payload = [
+            'data' => [
+                'onus' => [[
+                    'sn' => 'RTEGC5EB2F41',
+                    'onu' => '2',
+                    'catv' => 'Not supported by ONU-Type',
+                    'dns1' => null,
+                    'dns2' => null,
+                    'mode' => 'Routing',
+                    'name' => 'Abdinasir',
+                    'port' => '15',
+                    'board' => '1',
+                    'olt_id' => '1',
+                    'address' => 'Kamau Rooftop',
+                    'contact' => '',
+                    'zone_id' => '33',
+                    'odb_name' => 'Kamau-Miriam',
+                    'olt_name' => 'JAPTECH OLT',
+                    'password' => '0724365232',
+                    'pon_type' => 'gpon',
+                    'username' => '0724365232',
+                    'wan_mode' => 'PPPoE',
+                    'zone_name' => 'Naivas-Allsops',
+                    'ip_address' => null,
+                    'onu_type_id' => '68',
+                    'subnet_mask' => null,
+                    'onu_type_name' => 'EG8145V5',
+                    'default_gateway' => null,
+                    'authorization_date' => '2026-12-12 16:02:53',
+                    'unique_external_id' => 'RTEGC5EB2F41',
+                    'administrative_status' => 'Enabled',
+                ]],
+            ],
+            'type' => 'onu.updated',
+            'timestamp' => '2026-12-12T13:11:58Z',
+        ];
+
+        $this->postSignedEvent($payload, 'onu-updated-event')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => false]);
+
+        $event = SmartOltWebhookEvent::where('event_id', 'onu-updated-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'sn' => 'RTEGC5EB2F41',
+            'onu_number' => '2',
+            'catv' => 'Not supported by ONU-Type',
+            'dns1' => null,
+            'dns2' => null,
+            'mode' => 'Routing',
+            'name' => 'Abdinasir',
+            'port' => '15',
+            'board' => '1',
+            'olt_id' => '1',
+            'address' => 'Kamau Rooftop',
+            'zone_id' => '33',
+            'odb_name' => 'Kamau-Miriam',
+            'olt_name' => 'JAPTECH OLT',
+            'pon_type' => 'gpon',
+            'pppoe_username' => '0724365232',
+            'wan_mode' => 'PPPoE',
+            'zone_name' => 'Naivas-Allsops',
+            'ip_address' => null,
+            'onu_type_id' => '68',
+            'subnet_mask' => null,
+            'onu_type_name' => 'EG8145V5',
+            'default_gateway' => null,
+            'authorization_date' => '2026-12-12 16:02:53',
+            'admin_status' => 'Enabled',
+            'status' => 'Online',
+            'rx_1490' => -10.27,
+        ]);
+
+        $storedOnu = DB::table('smartolt_onus')->where('sn', 'RTEGC5EB2F41')->first();
+        $this->assertSame('0724365232', Crypt::decryptString($storedOnu->password));
         $this->assertDatabaseHas('smartolt_webhook_events', [
             'id' => $event->id,
             'processing_status' => 'processed',

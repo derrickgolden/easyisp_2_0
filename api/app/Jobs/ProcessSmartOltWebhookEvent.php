@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\SmartOltWebhookEvent;
 use App\Services\OnuSignalReadingHandler;
 use App\Services\OnuStatusChangedHandler;
+use App\Services\OnuUpdatedHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,6 +31,7 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
         UnconfiguredOnuDetectedHandler $unconfiguredOnuHandler,
         OnuStatusChangedHandler $onuStatusChangedHandler,
         OnuSignalReadingHandler $onuSignalReadingHandler,
+        OnuUpdatedHandler $onuUpdatedHandler,
     ): void {
         $event = SmartOltWebhookEvent::findOrFail($this->eventId);
 
@@ -38,16 +40,19 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
             'onu.status_changed',
             'onu.signal_reading',
             'onu.rx1490_reading',
+            'onu.updated',
         ], true)) {
             return;
         }
 
-        DB::transaction(function () use ($event, $unconfiguredOnuHandler, $onuStatusChangedHandler, $onuSignalReadingHandler): void {
+        DB::transaction(function () use ($event, $unconfiguredOnuHandler, $onuStatusChangedHandler, $onuSignalReadingHandler, $onuUpdatedHandler): void {
             if ($event->event_type === 'onu.unconfigured_detected') {
                 $unconfiguredOnuHandler->handle($event);
             } elseif ($event->event_type === 'onu.status_changed') {
                 $onuStatusChangedHandler->handle($event);
-            } else {
+            } elseif ($event->event_type === 'onu.updated') {
+                $onuUpdatedHandler->handle($event);
+            } elseif ($event->event_type === 'onu.signal_reading' || $event->event_type === 'onu.rx1490_reading') {
                 $onuSignalReadingHandler->handle($event);
             }
 

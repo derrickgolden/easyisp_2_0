@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { oltApi, type OltListItem, type OltListResponse, type SmartOltWebhookEvent } from '../services/apiService';
 
+type WebhookEventStatusFilter = 'pending' | 'processed' | 'failed';
+
 export const OltManagementPage: React.FC = () => {
   const [olts, setOlts] = useState<OltListItem[]>([]);
   const [provider, setProvider] = useState<OltListResponse['provider'] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [webhookEvents, setWebhookEvents] = useState<SmartOltWebhookEvent[]>([]);
+  const [webhookEventStatusFilter, setWebhookEventStatusFilter] = useState<WebhookEventStatusFilter>('pending');
   const [areEventsLoading, setAreEventsLoading] = useState(true);
   const [eventsError, setEventsError] = useState<string | null>(null);
 
@@ -50,6 +53,10 @@ export const OltManagementPage: React.FC = () => {
     void loadOlts(true);
     void loadWebhookEvents();
   };
+
+  const filteredWebhookEvents = webhookEvents.filter(
+    (event) => event.processing_status === webhookEventStatusFilter,
+  );
 
   return (
     <section className="space-y-6">
@@ -202,6 +209,21 @@ export const OltManagementPage: React.FC = () => {
             Events received for your organization.
           </p>
         </div>
+        <div>
+          <label htmlFor="webhook-event-status" className="mr-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+            Status
+          </label>
+          <select
+            id="webhook-event-status"
+            value={webhookEventStatusFilter}
+            onChange={(event) => setWebhookEventStatusFilter(event.target.value as WebhookEventStatusFilter)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="pending">Pending</option>
+            <option value="processed">Processed</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
 
         {eventsError && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
@@ -225,8 +247,13 @@ export const OltManagementPage: React.FC = () => {
         )}
 
         {!eventsError && !areEventsLoading && webhookEvents.length > 0 && (
-          <div className="space-y-3">
-            {webhookEvents.map((event) => (
+          filteredWebhookEvents.length === 0 ? (
+            <div className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-900 dark:text-gray-400">
+              No {webhookEventStatusFilter} SmartOLT webhook events.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredWebhookEvents.map((event) => (
               <article key={event.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -238,7 +265,7 @@ export const OltManagementPage: React.FC = () => {
                   <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                     {event.processing_status}
                   </span>
-                </div>
+                  </div>
                 {event.error_message && (
                   <p className="mt-3 text-sm text-red-600 dark:text-red-400">{event.error_message}</p>
                 )}
@@ -249,8 +276,9 @@ export const OltManagementPage: React.FC = () => {
                   </pre>
                 </details>
               </article>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         )}
       </section>
     </section>
