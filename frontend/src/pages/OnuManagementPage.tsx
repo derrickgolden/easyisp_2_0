@@ -5,6 +5,15 @@ import { onuApi, type OnuListItem, type OnuListResponse } from '../services/apiS
 
 const relativeTimeFormatter = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
+const normalizeStatus = (status: string | null): string => status
+  ?.trim()
+  .toLowerCase()
+  .replace(/[_-]+/g, ' ')
+  .replace(/\s+/g, ' ') ?? '';
+
+const isPowerFailStatus = (status: string): boolean =>
+  ['power fail', 'power failure', 'power failed'].includes(status);
+
 const formatTimeAgo = (value: string): string => {
   const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
   if (Number.isNaN(date.getTime())) {
@@ -95,8 +104,11 @@ export const OnuManagementPage: React.FC = () => {
         onu.pppoe_username,
         onu.ip_address,
       ].some((value) => value?.toLowerCase().includes(normalizedSearch));
+      const normalizedStatus = normalizeStatus(onu.status);
       const matchesStatus = statusFilter === 'all'
-        || onu.status?.toLowerCase() === statusFilter;
+        || (statusFilter === 'power fail'
+          ? isPowerFailStatus(normalizedStatus)
+          : normalizedStatus === statusFilter);
 
       return matchesSearch && matchesStatus;
     });
@@ -109,16 +121,11 @@ export const OnuManagementPage: React.FC = () => {
   }, [filteredOnus, currentPage, rowsPerPage]);
 
   const stats = useMemo(() => {
-    const normalizeStatus = (status: string | null) => status
-      ?.trim()
-      .toLowerCase()
-      .replace(/[_-]+/g, ' ')
-      .replace(/\s+/g, ' ') ?? '';
     const statuses = onus.map((onu) => normalizeStatus(onu.status));
 
     return {
       online: statuses.filter((status) => status === 'online').length,
-      powerFail: statuses.filter((status) => ['power fail', 'power failure', 'power failed'].includes(status)).length,
+      powerFail: statuses.filter(isPowerFailStatus).length,
       offline: statuses.filter((status) => status === 'offline').length,
       unconfigured: unconfiguredCount,
     };
@@ -243,6 +250,7 @@ export const OnuManagementPage: React.FC = () => {
               >
                 <option value="all">All statuses</option>
                 <option value="online">Online</option>
+                <option value="power fail">Power Fail</option>
                 <option value="offline">Offline</option>
               </select>
             </div>

@@ -195,7 +195,7 @@ export const OltManagementPage: React.FC = () => {
         </div>
       )}
 
-      {/* <section className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
+      <section className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">SmartOLT webhook events</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -252,7 +252,7 @@ export const OltManagementPage: React.FC = () => {
             ))}
           </div>
         )}
-      </section> */}
+      </section>
     </section>
   );
 };

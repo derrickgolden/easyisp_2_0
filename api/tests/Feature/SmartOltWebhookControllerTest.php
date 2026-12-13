@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessSmartOltWebhookEvent;
 use App\Models\Organization;
 use App\Models\SmartOltWebhookEvent;
+use App\Services\OnuSignalReadingHandler;
 use App\Services\OnuStatusChangedHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Database\Schema\Blueprint;
@@ -86,8 +87,17 @@ class SmartOltWebhookControllerTest extends TestCase
             $table->unsignedBigInteger('organization_id');
             $table->string('unique_external_id', 100)->nullable();
             $table->string('sn', 100)->nullable();
+            $table->string('olt_id', 100)->nullable();
+            $table->string('name')->nullable();
+            $table->string('board', 32)->nullable();
+            $table->string('port', 32)->nullable();
+            $table->string('onu_number', 32)->nullable();
             $table->string('status', 32)->nullable();
             $table->timestamp('status_changed_at')->nullable();
+            $table->decimal('rx_1310', 8, 2)->nullable();
+            $table->decimal('rx_1490', 8, 2)->nullable();
+            $table->string('signal_quality', 32)->nullable();
+            $table->timestamp('signal_updated_at')->nullable();
             $table->timestamps();
             $table->unique(['organization_id', 'unique_external_id']);
             $table->unique(['organization_id', 'sn']);
@@ -185,6 +195,7 @@ class SmartOltWebhookControllerTest extends TestCase
         (new ProcessSmartOltWebhookEvent(1))->handle(
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
         );
 
         $this->postSignedEvent($payload, 'smartolt-unconfigured-event-1')
@@ -250,6 +261,7 @@ class SmartOltWebhookControllerTest extends TestCase
         (new ProcessSmartOltWebhookEvent($newerEvent->id))->handle(
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -286,6 +298,7 @@ class SmartOltWebhookControllerTest extends TestCase
         (new ProcessSmartOltWebhookEvent($olderEvent->id))->handle(
             app(UnconfiguredOnuDetectedHandler::class),
             app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
         );
 
         $this->assertDatabaseHas('smartolt_onus', [
@@ -296,6 +309,151 @@ class SmartOltWebhookControllerTest extends TestCase
         ]);
         $this->assertDatabaseHas('smartolt_webhook_events', [
             'id' => $olderEvent->id,
+            'processing_status' => 'processed',
+        ]);
+    }
+
+    public function test_it_updates_stored_onu_signal_details_from_signal_reading_events(): void
+    {
+        $this->withoutMiddleware();
+
+        DB::table('smartolt_onus')->insert([
+            [
+                'organization_id' => 1,
+                'unique_external_id' => 'ZTEGCE680394',
+                'sn' => 'ZTEGCE680394',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'organization_id' => 1,
+                'unique_external_id' => 'HWTC54E90B90',
+                'sn' => 'HWTC54E90B90',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $payload = [
+            'type' => 'onu.signal_reading',
+            'data' => [
+                'onus' => [
+                    [
+                        'sn' => 'ZTEGCE680394',
+                        'onu' => '0',
+                        'band' => 'Very good',
+                        'name' => 'Kamau-Miriam Bridge',
+                        'port' => '15',
+                        'board' => '1',
+                        'olt_id' => '1',
+                        'rx1310' => -9.27,
+                        'reading_at' => '2026-12-12 14:27:57',
+                        'unique_external_id' => 'ZTEGCE680394',
+                    ],
+                    [
+                        'sn' => 'HWTC54E90B90',
+                        'onu' => '0',
+                        'band' => 'Very good',
+                        'name' => 'Westgate Bridge',
+                        'port' => '14',
+                        'board' => '1',
+                        'olt_id' => '1',
+                        'rx1310' => -10.31,
+                        'reading_at' => '2026-12-12 14:27:57',
+                        'unique_external_id' => 'HWTC54E90B90',
+                    ],
+                ],
+            ],
+        ];
+
+        $this->postSignedEvent($payload, 'signal-reading-event')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => false]);
+
+        $event = SmartOltWebhookEvent::where('event_id', 'signal-reading-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'sn' => 'ZTEGCE680394',
+            'name' => 'Kamau-Miriam Bridge',
+            'olt_id' => '1',
+            'board' => '1',
+            'port' => '15',
+            'onu_number' => '0',
+            'rx_1310' => -9.27,
+            'signal_quality' => 'Very good',
+            'signal_updated_at' => '2026-12-12 14:27:57',
+        ]);
+        $this->assertDatabaseHas('smartolt_onus', [
+            'sn' => 'HWTC54E90B90',
+            'name' => 'Westgate Bridge',
+            'port' => '14',
+            'rx_1310' => -10.31,
+            'signal_quality' => 'Very good',
+        ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $event->id,
+            'processing_status' => 'processed',
+        ]);
+    }
+
+    public function test_it_updates_stored_onu_rx1490_from_rx1490_reading_events(): void
+    {
+        $this->withoutMiddleware();
+
+        DB::table('smartolt_onus')->insert([
+            'organization_id' => 1,
+            'unique_external_id' => 'RTEGC5EB2F41',
+            'sn' => 'RTEGC5EB2F41',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $payload = [
+            'data' => [
+                'onus' => [[
+                    'sn' => 'RTEGC5EB2F41',
+                    'onu' => '2',
+                    'name' => 'Abdinasir',
+                    'port' => '15',
+                    'board' => '1',
+                    'olt_id' => '1',
+                    'rx1490' => -10.27,
+                    'reading_at' => '2026-12-12 16:03:01',
+                    'unique_external_id' => 'RTEGC5EB2F41',
+                ]],
+            ],
+            'type' => 'onu.rx1490_reading',
+            'timestamp' => '2026-12-12T13:03:03Z',
+        ];
+
+        $this->postSignedEvent($payload, 'rx1490-reading-event')
+            ->assertOk()
+            ->assertJson(['status' => 'received', 'duplicate' => false]);
+
+        $event = SmartOltWebhookEvent::where('event_id', 'rx1490-reading-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'sn' => 'RTEGC5EB2F41',
+            'name' => 'Abdinasir',
+            'olt_id' => '1',
+            'board' => '1',
+            'port' => '15',
+            'onu_number' => '2',
+            'rx_1490' => -10.27,
+            'signal_updated_at' => '2026-12-12 16:03:01',
+        ]);
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'id' => $event->id,
             'processing_status' => 'processed',
         ]);
     }
