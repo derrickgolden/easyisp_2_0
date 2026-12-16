@@ -1,7 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { Card, Badge, Modal } from '../components/UI';
-import { reportsApi, type FinancialReport, type ReportCustomer } from '../services/apiService';
+import { reportsApi } from '../services/apiService';
+import type { FinancialReport, ReportCustomer } from '../types';
 import { useNavigate } from 'react-router-dom';
 
 export const ReportsPage: React.FC = () => {

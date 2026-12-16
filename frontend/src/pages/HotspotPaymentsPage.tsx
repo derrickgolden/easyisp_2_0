@@ -1,24 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card } from '../components/UI';
 import TableScrollModal from '../components/modals/TableScrollModal';
 import { formatPhone } from './PaymentsPage';
 import { hotspotPaymentsApi } from '../services/apiService';
 import { toast } from 'sonner';
-
-interface HotspotPayment {
-  id: string;
-  phone: string;
-  mac_address?: string | null;
-  ip_address?: string | null;
-  amount: number;
-  account_reference?: string | null;
-  checkout_request_id?: string | null;
-  mpesa_receipt?: string | null;
-  status: 'pending' | 'paid' | 'failed' | 'expired';
-  created_at?: string | null;
-  updated_at?: string | null;
-  expires_at?: string | null;
-}
+import type { HotspotPayment } from '../types';
 
 const formatTimestamp = (value: string | null | undefined): string => {
   if (!value) return '-';
@@ -28,146 +14,97 @@ const formatTimestamp = (value: string | null | undefined): string => {
 
 export const HotspotPaymentsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState<'completed' | 'pending'>('completed');
   const [payments, setPayments] = useState<HotspotPayment[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [completedCurrentPage, setCompletedCurrentPage] = useState(1);
   const [completedRowsPerPage, setCompletedRowsPerPage] = useState(10);
+  const [completedTotalPages, setCompletedTotalPages] = useState(1);
   const [pendingCurrentPage, setPendingCurrentPage] = useState(1);
   const [pendingRowsPerPage, setPendingRowsPerPage] = useState(10);
-
-  const extractPaymentsList = (payload: any): HotspotPayment[] => {
-    if (Array.isArray(payload?.data)) {
-      return payload.data as HotspotPayment[];
-    }
-
-    if (Array.isArray(payload?.data?.data)) {
-      return payload.data.data as HotspotPayment[];
-    }
-
-    if (Array.isArray(payload)) {
-      return payload as HotspotPayment[];
-    }
-
-    return [];
-  };
-
-  const extractLastPage = (payload: any): number => {
-    const candidate = payload?.meta?.last_page ?? payload?.last_page ?? payload?.data?.last_page ?? 1;
-    const page = Number(candidate);
-    return Number.isFinite(page) && page > 0 ? page : 1;
-  };
-
-  const fetchPayments = async (isToastMessage = false) => {
-    setIsSyncing(true);
-    try {
-      const firstPage = await hotspotPaymentsApi.getAll(1);
-      const paymentsList = [...extractPaymentsList(firstPage)];
-      const lastPage = extractLastPage(firstPage);
-
-      if (lastPage > 1) {
-        const remainingRequests: Array<Promise<any>> = [];
-
-        for (let page = 2; page <= lastPage; page++) {
-          remainingRequests.push(hotspotPaymentsApi.getAll(page));
-        }
-
-        const remainingResults = await Promise.all(remainingRequests);
-        for (const result of remainingResults) {
-          paymentsList.push(...extractPaymentsList(result));
-        }
-      }
-
-      setPayments(paymentsList);
-      if (isToastMessage) {
-        toast.success('Hotspot ledger synced successfully!');
-      }
-    } catch (error) {
-      console.error('Error fetching hotspot payments:', error);
-      toast.error('Failed to sync hotspot ledger. Please try again.');
-    } finally {
-      setIsSyncing(false);
-    }
-  };
+  const [pendingTotalPages, setPendingTotalPages] = useState(1);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const showSyncToast = useRef(false);
+  const activePage = activeTab === 'pending' ? pendingCurrentPage : completedCurrentPage;
+  const activeRowsPerPage = activeTab === 'pending' ? pendingRowsPerPage : completedRowsPerPage;
 
   useEffect(() => {
-    fetchPayments();
-  }, []);
-
-  const completedPayments = payments.filter((payment) =>
-    payment.status === 'paid' && (
-      payment.mpesa_receipt?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.account_reference?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.mac_address?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.phone.includes(searchTerm)
-    )
-  );
-
-  const pendingPayments = payments.filter((payment) =>
-    payment.status === 'pending' && (
-      payment.account_reference?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.mpesa_receipt?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.mac_address?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payment.phone.includes(searchTerm)
-    )
-  );
-
-  const completedTotalPages = Math.max(1, Math.ceil(completedPayments.length / completedRowsPerPage));
-  const pendingTotalPages = Math.max(1, Math.ceil(pendingPayments.length / pendingRowsPerPage));
-
-  const completedStartIndex = (completedCurrentPage - 1) * completedRowsPerPage;
-  const pendingStartIndex = (pendingCurrentPage - 1) * pendingRowsPerPage;
-
-  const pagedCompletedPayments = completedPayments.slice(
-    completedStartIndex,
-    completedStartIndex + completedRowsPerPage
-  );
-  const pagedPendingPayments = pendingPayments.slice(
-    pendingStartIndex,
-    pendingStartIndex + pendingRowsPerPage
-  );
-
-  useEffect(() => {
-    setCompletedCurrentPage(1);
-    setPendingCurrentPage(1);
+    const timeout = window.setTimeout(() => {
+      setDebouncedSearchTerm(searchTerm.trim());
+      setCompletedCurrentPage(1);
+      setPendingCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timeout);
   }, [searchTerm]);
 
   useEffect(() => {
-    if (completedCurrentPage > completedTotalPages) {
-      setCompletedCurrentPage(completedTotalPages);
+    const status = activeTab === 'pending' ? 'pending' : 'paid';
+    let cancelled = false;
+
+    const loadPage = async () => {
+      setIsSyncing(true);
+      setPayments([]);
+
+      try {
+        const result = await hotspotPaymentsApi.getAll(activePage, activeRowsPerPage, status, debouncedSearchTerm);
+        if (cancelled) return;
+
+        setPayments(result.data);
+        setPendingCount(result.stats.pending_count);
+        const lastPage = Math.max(1, result.last_page);
+        if (activeTab === 'pending') {
+          setPendingTotalPages(lastPage);
+          setPendingCurrentPage((current) => Math.min(current, lastPage));
+        } else {
+          setCompletedTotalPages(lastPage);
+          setCompletedCurrentPage((current) => Math.min(current, lastPage));
+        }
+
+        if (showSyncToast.current) {
+          toast.success('Hotspot ledger synced successfully!');
+          showSyncToast.current = false;
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Error fetching hotspot payments:', error);
+          toast.error('Failed to load hotspot payments. Please try again.');
+          showSyncToast.current = false;
+        }
+      } finally {
+        if (!cancelled) setIsSyncing(false);
+      }
+    };
+
+    loadPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activePage,
+    activeRowsPerPage,
+    activeTab,
+    debouncedSearchTerm,
+    refreshKey,
+  ]);
+
+  const pagedCompletedPayments = payments;
+  const pagedPendingPayments = payments;
+
+  const onExport = async () => {
+    try {
+      const blob = await hotspotPaymentsApi.exportCsv();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `hotspot_payments_${new Date().toISOString()}.csv`);
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Error exporting hotspot payments:', error);
+      toast.error('Failed to export hotspot payments. Please try again.');
     }
-  }, [completedCurrentPage, completedTotalPages]);
-
-  useEffect(() => {
-    if (pendingCurrentPage > pendingTotalPages) {
-      setPendingCurrentPage(pendingTotalPages);
-    }
-  }, [pendingCurrentPage, pendingTotalPages]);
-
-  const onExport = () => {
-    const csvContent = [
-      ['Phone', 'MAC Address', 'IP Address', 'Amount', 'Reference', 'Receipt', 'Status', 'Created At'],
-      ...payments.map((payment) => [
-        payment.phone,
-        payment.mac_address || '',
-        payment.ip_address || '',
-        payment.amount,
-        payment.account_reference || '',
-        payment.mpesa_receipt || '',
-        payment.status,
-        payment.created_at || '',
-      ]),
-    ]
-      .map((row) => row.join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `hotspot_payments_${new Date().toISOString()}.csv`);
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -179,7 +116,10 @@ export const HotspotPaymentsPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => fetchPayments(true)}
+            onClick={() => {
+              showSyncToast.current = true;
+              setRefreshKey((key) => key + 1);
+            }}
             className="p-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-xl hover:bg-slate-200 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             title="Sync Hotspot Ledger"
             disabled={isSyncing}
@@ -227,9 +167,9 @@ export const HotspotPaymentsPage: React.FC = () => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             Pending
-            {pendingPayments.length > 0 && (
+            {pendingCount > 0 && (
               <span className="ml-1 px-1.5 py-0.5 bg-amber-500 text-white text-[9px] rounded-full animate-bounce">
-                {pendingPayments.length}
+                {pendingCount}
               </span>
             )}
           </button>
@@ -271,7 +211,13 @@ export const HotspotPaymentsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y border-t border-amber-100 dark:border-amber-900/20">
-                  {pagedPendingPayments.length > 0 ? (
+                  {isSyncing ? (
+                    <tr>
+                      <td colSpan={6} role="status" className="py-20 text-center text-gray-500">
+                        Loading pending payments...
+                      </td>
+                    </tr>
+                  ) : pagedPendingPayments.length > 0 ? (
                     pagedPendingPayments.map((payment) => (
                       <tr key={payment.id} className="group hover:bg-amber-50 dark:hover:bg-amber-900/10 transition-all">
                         <td className="py-5 px-6">
@@ -345,7 +291,13 @@ export const HotspotPaymentsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y dark:divide-slate-800">
-                  {pagedCompletedPayments.length > 0 ? (
+                  {isSyncing ? (
+                    <tr>
+                      <td colSpan={6} role="status" className="py-20 text-center text-gray-500">
+                        Loading completed payments...
+                      </td>
+                    </tr>
+                  ) : pagedCompletedPayments.length > 0 ? (
                     pagedCompletedPayments.map((payment) => (
                       <tr key={payment.id} className="group hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">
                         <td className="py-5 px-6">

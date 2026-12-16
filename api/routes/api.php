@@ -272,6 +272,7 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
 
     Route::get('/hotspot-payments/pending', [HotspotPaymentController::class, 'pending']);
     Route::post('/hotspot-payments/{paymentId}/resolve', [HotspotPaymentController::class, 'resolvePending']);
+    Route::get('/hotspot-payments/export', [HotspotPaymentController::class, 'exportCsv']);
     Route::apiResource('/hotspot-payments', HotspotPaymentController::class);
     Route::get('/hotspot-payments/customer/{customerId}', [HotspotPaymentController::class, 'getByCustomer']);
     

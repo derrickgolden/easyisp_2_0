@@ -20,21 +20,104 @@ class HotspotPaymentController extends Controller
             'index',
             'show',
             'pending',
+            'exportCsv',
         ]);
         $this->middleware('permission:view-payments')->only([
             'index',
             'show',
             'pending',
+            'exportCsv',
         ]);
     }
 
     public function index(Request $request)
     {
+        $validated = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'status' => ['nullable', 'in:paid,pending'],
+            'search' => ['nullable', 'string', 'max:255'],
+        ]);
+        $organizationId = $request->user()->organization_id;
+        $query = HotspotPayment::where('organization_id', $organizationId);
+        $search = trim($validated['search'] ?? '');
+
+        if ($search !== '') {
+            $pattern = '%' . mb_strtolower($search) . '%';
+            $query->where(function ($searchQuery) use ($pattern) {
+                foreach (['mpesa_receipt', 'checkout_request_id', 'account_reference', 'mac_address', 'phone'] as $column) {
+                    $searchQuery->orWhereRaw("LOWER({$column}) LIKE ?", [$pattern]);
+                }
+            });
+        }
+
+        $stats = (clone $query)->selectRaw(
+            'COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as completed_count,
+             COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as pending_count,
+             COALESCE(SUM(CASE WHEN status = ? THEN amount ELSE 0 END), 0) as completed_total,
+             COALESCE(SUM(CASE WHEN status = ? THEN amount ELSE 0 END), 0) as pending_total',
+            ['paid', 'pending', 'paid', 'pending']
+        )->first();
+
+        if (!empty($validated['status'])) {
+            $query->where('status', $validated['status']);
+        }
+
+        $payments = $query
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(
+                $validated['per_page'] ?? 10,
+                ['*'],
+                'page',
+                $validated['page'] ?? 1
+            );
+
+        return response()->json([
+            'data' => $payments->items(),
+            'current_page' => $payments->currentPage(),
+            'last_page' => $payments->lastPage(),
+            'per_page' => $payments->perPage(),
+            'total' => $payments->total(),
+            'stats' => [
+                'completed_count' => (int) $stats->completed_count,
+                'pending_count' => (int) $stats->pending_count,
+                'completed_total' => (float) $stats->completed_total,
+                'pending_total' => (float) $stats->pending_total,
+            ],
+        ]);
+    }
+
+    public function exportCsv(Request $request)
+    {
         $payments = HotspotPayment::where('organization_id', $request->user()->organization_id)
             ->orderByDesc('created_at')
-            ->paginate(15);
+            ->orderByDesc('id');
 
-        return response()->json($payments);
+        return response()->streamDownload(static function () use ($payments): void {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                throw new \RuntimeException('Unable to open the payment export stream.');
+            }
+
+            fputcsv($output, ['Phone', 'MAC Address', 'IP Address', 'Amount', 'Reference', 'Receipt', 'Status', 'Created At']);
+            foreach ($payments->cursor() as $payment) {
+                fputcsv($output, [
+                    $payment->phone,
+                    $payment->mac_address,
+                    $payment->ip_address,
+                    $payment->amount,
+                    $payment->account_reference,
+                    $payment->mpesa_receipt,
+                    $payment->status,
+                    $payment->created_at,
+                ]);
+            }
+
+            fclose($output);
+        }, 'hotspot_payments_' . now()->format('Y-m-d_His') . '.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     public function show(Request $request, $id)

@@ -229,6 +229,140 @@ export interface Payment {
   status: 'completed' | 'pending' | 'reversed' | 'paid';
 }
 
+export interface HotspotPayment {
+  id: string;
+  phone: string;
+  mac_address?: string | null;
+  ip_address?: string | null;
+  amount: number;
+  account_reference?: string | null;
+  checkout_request_id?: string | null;
+  mpesa_receipt?: string | null;
+  status: 'pending' | 'paid' | 'failed' | 'expired';
+  created_at?: string | null;
+  updated_at?: string | null;
+  expires_at?: string | null;
+}
+
+export interface HotspotPaymentsStats {
+  completed_count: number;
+  pending_count: number;
+  completed_total: number;
+  pending_total: number;
+}
+
+export interface HotspotPaymentsPageResponse {
+  data: HotspotPayment[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+  stats: HotspotPaymentsStats;
+}
+
+export interface ReportCustomer {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  packageId: string;
+  status: 'active' | 'expired' | 'suspended' | 'blacklisted';
+  balance: number;
+}
+
+export interface FinancialReport {
+  revenue: {
+    total: number;
+    count: number;
+  };
+  expenses: {
+    total: number;
+    count: number;
+    by_category: Array<{
+      category: string;
+      total: number;
+      count: number;
+    }>;
+  };
+  expected_earnings: number;
+  balances: {
+    arrears: {
+      total: number;
+      count: number;
+      customers: ReportCustomer[];
+    };
+    surplus: {
+      total: number;
+      count: number;
+      customers: ReportCustomer[];
+    };
+  };
+  packages: Array<{
+    id: string;
+    name: string;
+    count: number;
+    percentage: number;
+    revenue: number;
+  }>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+const isReportCustomer = (value: unknown): value is ReportCustomer => {
+  if (!isRecord(value)) return false;
+
+  return typeof value.id === 'string'
+    && typeof value.firstName === 'string'
+    && typeof value.lastName === 'string'
+    && typeof value.phone === 'string'
+    && typeof value.packageId === 'string'
+    && ['active', 'expired', 'suspended', 'blacklisted'].includes(String(value.status))
+    && isFiniteNumber(value.balance);
+};
+
+export const isFinancialReport = (value: unknown): value is FinancialReport => {
+  if (!isRecord(value)
+    || !isRecord(value.revenue)
+    || !isRecord(value.expenses)
+    || !isRecord(value.balances)
+    || !isRecord(value.balances.arrears)
+    || !isRecord(value.balances.surplus)
+    || !Array.isArray(value.expenses.by_category)
+    || !Array.isArray(value.balances.arrears.customers)
+    || !Array.isArray(value.balances.surplus.customers)
+    || !Array.isArray(value.packages)
+    || !isFiniteNumber(value.revenue.total)
+    || !isFiniteNumber(value.revenue.count)
+    || !isFiniteNumber(value.expenses.total)
+    || !isFiniteNumber(value.expenses.count)
+    || !isFiniteNumber(value.expected_earnings)
+    || !isFiniteNumber(value.balances.arrears.total)
+    || !isFiniteNumber(value.balances.arrears.count)
+    || !isFiniteNumber(value.balances.surplus.total)
+    || !isFiniteNumber(value.balances.surplus.count)) {
+    return false;
+  }
+
+  return value.expenses.by_category.every(category =>
+    isRecord(category)
+    && typeof category.category === 'string'
+    && isFiniteNumber(category.total)
+    && isFiniteNumber(category.count))
+    && value.balances.arrears.customers.every(isReportCustomer)
+    && value.balances.surplus.customers.every(isReportCustomer)
+    && value.packages.every(pkg =>
+      isRecord(pkg)
+      && typeof pkg.id === 'string'
+      && typeof pkg.name === 'string'
+      && isFiniteNumber(pkg.count)
+      && isFiniteNumber(pkg.percentage)
+      && isFiniteNumber(pkg.revenue));
+};
+
 export interface Lead {
   id: string;
   name: string;
