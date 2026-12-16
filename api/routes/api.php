@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\HotspotTransactionController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ReportsController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\RoleController;
@@ -140,6 +141,7 @@ Route::middleware(['auth:sanctum', 'ability:access-admin', 'permissions.team'])-
     // Dashboard routes
     Route::get('/dashboard/stats', [DashboardController::class, 'getStats']);
     Route::get('/dashboard/revenue-chart', [DashboardController::class, 'getRevenueChart']);
+    Route::get('/reports/financial-summary', [ReportsController::class, 'financialSummary']);
 
     // Hotspot dashboard aliases used by the frontend dashboard client.
     Route::get('/hotspot-dashboard/stats', [HotspotDashboardController::class, 'getStats']);

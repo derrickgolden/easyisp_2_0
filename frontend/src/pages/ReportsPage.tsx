@@ -1,9 +1,7 @@
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, Badge, Modal } from '../components/UI';
-import { Payment, Expense, Customer, Package } from '../types';
-import { STORAGE_KEYS } from '../constants/storage';
-import { customersApi, expensesApi, packagesApi, paymentsApi } from '../services/apiService';
+import { reportsApi, type FinancialReport, type ReportCustomer } from '../services/apiService';
 import { useNavigate } from 'react-router-dom';
 
 export const ReportsPage: React.FC = () => {
@@ -16,198 +14,66 @@ export const ReportsPage: React.FC = () => {
     formatDateForInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   );
   const [endDate, setEndDate] = useState(formatDateForInput(new Date()));
-  const [customers, setCustomers] = useState<Customer[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOMERS) || '[]'));
-  const [expenses, setExpenses] = useState<Expense[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES) || '[]'));
-  const [payments, setPayments] = useState<Payment[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.PAYMENTS) || '[]'));
-  const [packages, setPackages] = useState<Package[]>(() => JSON.parse(localStorage.getItem(STORAGE_KEYS.PACKAGES) || '[]')); 
+  const [report, setReport] = useState<FinancialReport | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   
   // Detail Modal States
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [detailModalTitle, setDetailModalTitle] = useState('');
-  const [detailCustomersList, setDetailCustomersList] = useState<Customer[]>([]);
+  const [detailCustomersList, setDetailCustomersList] = useState<ReportCustomer[]>([]);
 
   useEffect(() => {
-    fetchPayments();
-    fetchCustomers();
-    fetchExpenses();
-    fetchPackages();
-  }, [startDate, endDate]);
+    let cancelled = false;
 
-  const extractList = (payload: any): any[] => {
-    if (Array.isArray(payload?.data)) return payload.data;
-    if (Array.isArray(payload?.data?.data)) return payload.data.data;
-    if (Array.isArray(payload)) return payload;
-    return [];
-  };
-
-  const extractLastPage = (payload: any): number => {
-    const candidate = payload?.meta?.last_page ?? payload?.last_page ?? payload?.data?.last_page ?? 1;
-    const page = Number(candidate);
-    return Number.isFinite(page) && page > 0 ? page : 1;
-  };
-
-  const fetchPayments = async () => {
-    try {
-      const firstPage = await paymentsApi.getAll(1);
-      const paymentsList = [...extractList(firstPage)];
-      const lastPage = extractLastPage(firstPage);
-
-      if (lastPage > 1) {
-        const remainingRequests: Array<Promise<any>> = [];
-        for (let page = 2; page <= lastPage; page++) {
-          remainingRequests.push(paymentsApi.getAll(page));
-        }
-
-        const remainingResults = await Promise.all(remainingRequests);
-        for (const result of remainingResults) {
-          paymentsList.push(...extractList(result));
-        }
-      }
-
-      setPayments(paymentsList as Payment[]);
-      localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(paymentsList));
-    } catch (error) {
-      console.error('Error fetching payments:', error);
+    if (!startDate || !endDate || startDate > endDate) {
+      setReport(null);
+      setReportError('End date must be on or after the start date.');
+      setIsLoading(false);
+      return () => {
+        cancelled = true;
+      };
     }
-  };
 
-  const fetchCustomers = async () => {
+    setReport(null);
+    setReportError(null);
+    setIsLoading(true);
+    const fetchReport = async () => {
       try {
-        const firstPage = await customersApi.getAll(1);
-        const customersList = [...extractList(firstPage)];
-        const lastPage = extractLastPage(firstPage);
-
-        if (lastPage > 1) {
-          const remainingRequests: Array<Promise<any>> = [];
-          for (let page = 2; page <= lastPage; page++) {
-            remainingRequests.push(customersApi.getAll(page));
-          }
-
-          const remainingResults = await Promise.all(remainingRequests);
-          for (const result of remainingResults) {
-            customersList.push(...extractList(result));
-          }
-        }
-
-        setCustomers(customersList);
-  
-        localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customersList));
+        const result = await reportsApi.getFinancialSummary(startDate, endDate);
+        if (!cancelled) setReport(result);
       } catch (error) {
-        console.error('Error loading initial data:', error);
-      }
-  };
-
-  const fetchExpenses = async () => {
-    try {
-      const firstPage = await expensesApi.getAll(1, 100, undefined, undefined, startDate, endDate);
-      const expensesList = [...extractList(firstPage)];
-      const lastPage = extractLastPage(firstPage);
-
-      if (lastPage > 1) {
-        const remainingRequests: Array<Promise<any>> = [];
-        for (let page = 2; page <= lastPage; page++) {
-          remainingRequests.push(expensesApi.getAll(page, 100, undefined, undefined, startDate, endDate));
+        if (!cancelled) {
+          setReportError(error instanceof Error ? error.message : 'Failed to load financial report.');
+          console.error('Error fetching financial report:', error);
         }
-
-        const remainingResults = await Promise.all(remainingRequests);
-        for (const result of remainingResults) {
-          expensesList.push(...extractList(result));
-        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
-
-      setExpenses(expensesList as Expense[]);
-      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expensesList));
-    } catch (error) {
-      console.error('Error fetching expenses:', error);
-    }
-  };
-
-  const fetchPackages = async () => {
-      try {
-        const res = await packagesApi.getAll();
-    const packagesList = Array.isArray(res) ? res : (res.data || []);
-    localStorage.setItem(STORAGE_KEYS.PACKAGES, JSON.stringify(packagesList));
-    setPackages(packagesList);
-      } catch (error) {
-        console.error('Error fetching packages:', error);
-      }
-  };
-  
-
-  const filteredData = useMemo(() => {
-    const parseDateTime = (value: string) => {
-      const normalized = value.includes(' ') && !value.includes('T') ? value.replace(' ', 'T') : value;
-      return new Date(normalized);
     };
 
-    const start = new Date(startDate);
-    start.setHours(0, 0, 0, 0);
+    fetchReport();
+    return () => {
+      cancelled = true;
+    };
+  }, [startDate, endDate]);
 
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-    
-    const filteredPayments = payments.filter(p => {
-      const pDate = parseDateTime(p.timestamp);
-      return !Number.isNaN(pDate.getTime()) && pDate >= start && pDate <= end;
-    });
-
-    const filteredExpenses = expenses.filter(e => {
-      const eDate = parseDateTime(e.date);
-      return !Number.isNaN(eDate.getTime()) && eDate >= start && eDate <= end;
-    });
-
-    const filteredCustomers = customers.filter(c => {
-      const cDate = parseDateTime(c.createdAt);
-      return !Number.isNaN(cDate.getTime()) && cDate >= start && cDate <= end;
-    });
-
-    return { filteredPayments, filteredExpenses, filteredCustomers };
-  }, [payments, expenses, customers, startDate, endDate]);
-
-  const totalRevenue = filteredData.filteredPayments.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
-  const totalExpenses = filteredData.filteredExpenses.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+  const totalRevenue = report?.revenue.total ?? 0;
+  const totalExpenses = report?.expenses.total ?? 0;
   const netProfit = totalRevenue - totalExpenses;
+  const expenseCategories = report?.expenses.by_category ?? [];
 
   // Balance-based Metrics
-  const customersInArrears = customers.filter(c => c.balance < 0);
-  const customersWithSurplus = customers.filter(c => c.balance > 0);
-  const totalUnpaidDebt = customersInArrears.reduce((acc, curr) => acc + Math.abs(curr.balance), 0);
-  const totalPaidSurplus = customersWithSurplus.reduce((acc, curr) => acc + curr.balance, 0);
+  const customersInArrears = report?.balances.arrears.customers ?? [];
+  const customersWithSurplus = report?.balances.surplus.customers ?? [];
+  const totalUnpaidDebt = report?.balances.arrears.total ?? 0;
+  const totalPaidSurplus = report?.balances.surplus.total ?? 0;
 
   // Churn/Expected Earnings Logic
-  const expectedEarningFromExpired = useMemo(() => {
-    const today = new Date();
-    const fewDaysAgo = new Date();
-    fewDaysAgo.setDate(today.getDate() - 7); // Past 7 days
-
-    return customers
-      .filter(c => {
-        const expiry = new Date(c.expiryDate);
-        return c.status !== 'active' || (expiry < today && expiry >= fewDaysAgo);
-      })
-      .reduce((acc, curr) => {
-        const pkg = packages.find(p => p.id === curr.packageId);
-        return acc + (Number(pkg?.price) || 0);
-      }, 0);
-  }, [customers, packages]);
+  const expectedEarningFromExpired = report?.expected_earnings ?? 0;
   
   // Package breakdown with revenue attribution
-  const packageStats = useMemo(() => {
-    return packages.map(pkg => {
-      const count = customers.filter(c => c.packageId === pkg.id).length;
-      const customerIdsInPkg = customers.filter(c => c.packageId === pkg.id).map(c => c.id);
-      const generatedRevenue = filteredData.filteredPayments
-        .filter(p => customerIdsInPkg.includes(p.subscriberId))
-        .reduce((acc, curr) => acc + curr.amount, 0);
-
-      return { 
-        name: pkg.name, 
-        count, 
-        percentage: customers.length > 0 ? (count / customers.length) * 100 : 0,
-        revenue: generatedRevenue 
-      };
-    }).sort((a, b) => b.revenue - a.revenue);
-  }, [packages, customers, filteredData.filteredPayments]);
+  const packageStats = report?.packages ?? [];
 
   const handleShowArrearsDetails = () => {
     setDetailModalTitle('Arrears Breakdown (Negative Balances)');
@@ -221,10 +87,10 @@ export const ReportsPage: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
-  const getPkgName = (id: string) => packages.find(p => p.id === id)?.name || 'Unknown';
+  const getPkgName = (id: string) => packageStats.find(pkg => pkg.id === id)?.name || 'Unknown';
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
+    <div aria-busy={isLoading} className="space-y-6 animate-in fade-in duration-500 pb-20">
       {/* Date Range Selection */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-[2rem] shadow-sm border border-gray-100 dark:border-slate-800">
         <div>
@@ -253,6 +119,19 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
+      {reportError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+          {reportError}
+        </p>
+      )}
+
+      {isLoading && (
+        <div role="status" aria-live="polite" className="flex items-center justify-center gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-6 text-sm font-medium text-blue-700 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-300">
+          <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span>Loading financial data...</span>
+        </div>
+      )}
+
       {/* Financial Health Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
          <div className="p-6 bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-[2rem] shadow-sm">
@@ -260,7 +139,7 @@ export const ReportsPage: React.FC = () => {
            <p className="text-2xl font-black text-gray-900 dark:text-white">KSH {totalRevenue.toLocaleString()}</p>
            <div className="mt-2 flex items-center gap-1 text-[10px] text-emerald-500 font-bold">
               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 10l7-7m0 0l7 7m-7-7v18" /></svg>
-              <span>{filteredData.filteredPayments.length} Payments Collected</span>
+              <span>{report?.revenue.count ?? 0} Payments Collected</span>
            </div>
          </div>
          <div className="p-6 bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-[2rem] shadow-sm">
@@ -268,7 +147,7 @@ export const ReportsPage: React.FC = () => {
            <p className="text-2xl font-black text-red-600 dark:text-red-400">KSH {totalExpenses.toLocaleString()}</p>
            <div className="mt-2 flex items-center gap-1 text-[10px] text-red-500 font-bold">
               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M19 14l-7 7m0 0l-7-7m7 7V3" /></svg>
-              <span>{filteredData.filteredExpenses.length} Ledger Items</span>
+              <span>{report?.expenses.count ?? 0} Ledger Items</span>
            </div>
          </div>
          <div className="p-6 bg-slate-900 rounded-[2rem] shadow-xl text-white relative overflow-hidden group">
@@ -299,7 +178,7 @@ export const ReportsPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-3xl font-black text-red-600 dark:text-red-400">KSH {totalUnpaidDebt.toLocaleString()}</p>
-                <p className="text-xs text-gray-500 mt-1">Total amount owed by <span className="font-bold">{customersInArrears.length}</span> customers with negative balances.</p>
+                <p className="text-xs text-gray-500 mt-1">Total amount owed by <span className="font-bold">{report?.balances.arrears.count ?? 0}</span> customers with negative balances.</p>
                 <button 
                   onClick={handleShowArrearsDetails}
                   className="mt-4 px-4 py-2 bg-red-600 text-white text-[10px] font-black uppercase rounded-xl hover:bg-red-700 transition-all shadow-lg shadow-red-600/20"
@@ -316,7 +195,7 @@ export const ReportsPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400">KSH {totalPaidSurplus.toLocaleString()}</p>
-                <p className="text-xs text-gray-500 mt-1">Total credit held by <span className="font-bold">{customersWithSurplus.length}</span> customers with positive balances.</p>
+                <p className="text-xs text-gray-500 mt-1">Total credit held by <span className="font-bold">{report?.balances.surplus.count ?? 0}</span> customers with positive balances.</p>
                 <button 
                   onClick={handleShowSurplusDetails}
                   className="mt-4 px-4 py-2 bg-emerald-600 text-white text-[10px] font-black uppercase rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20"
@@ -408,9 +287,7 @@ export const ReportsPage: React.FC = () => {
                </tr>
              </thead>
              <tbody className="divide-y dark:divide-slate-800">
-               {Array.from(new Set(expenses.map(e => e.category))).map(cat => {
-                 const catTotal = filteredData.filteredExpenses.filter(e => e.category === cat).reduce((acc, curr) => acc + curr.amount, 0);
-                 const count = filteredData.filteredExpenses.filter(e => e.category === cat).length;
+               {expenseCategories.map(({ category: cat, total: catTotal, count }) => {
                  const impact = totalExpenses > 0 ? (catTotal / totalExpenses) * 100 : 0;
                  return (
                    <tr key={cat} className="group hover:bg-gray-50/50 dark:hover:bg-slate-800/50 transition-all">
@@ -431,7 +308,7 @@ export const ReportsPage: React.FC = () => {
                    </tr>
                  );
                })}
-               {expenses.length === 0 && (
+               {expenseCategories.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-gray-400 italic">No expenses recorded in the selected period.</td>
                   </tr>

@@ -51,9 +51,12 @@ class OnuControllerTest extends TestCase
             $table->unsignedInteger('port')->nullable();
             $table->unsignedInteger('board')->nullable();
             $table->string('olt_id', 100)->nullable();
+            $table->string('pon_type', 32)->nullable();
             $table->string('onu_type_name')->nullable();
             $table->text('pon_description')->nullable();
             $table->timestamp('last_seen_at')->nullable();
+            $table->json('new_location')->nullable();
+            $table->json('old_location')->nullable();
             $table->timestamp('event_occurred_at')->nullable();
         });
     }
@@ -104,7 +107,14 @@ class OnuControllerTest extends TestCase
         $this->prepareDatabase();
         DB::table('smartolt_unconfigured_onus')->insert([
             ['organization_id' => 1, 'serial_number' => 'ONU-A', 'onu_number' => '1'],
-            ['organization_id' => 1, 'serial_number' => 'ONU-A', 'onu_number' => '2'],
+            [
+                'organization_id' => 1,
+                'serial_number' => 'ONU-A',
+                'onu_number' => '2',
+                'pon_type' => 'gpon',
+                'new_location' => json_encode(['name' => 'New location']),
+                'old_location' => json_encode(['name' => 'Old location']),
+            ],
             ['organization_id' => 1, 'serial_number' => 'ONU-B', 'onu_number' => '3'],
             ['organization_id' => 2, 'serial_number' => 'ONU-C', 'onu_number' => '4'],
         ]);
@@ -116,6 +126,9 @@ class OnuControllerTest extends TestCase
         $this->assertCount(2, $onus);
         $this->assertSame(['ONU-A', 'ONU-B'], array_column($onus, 'serial_number'));
         $this->assertSame('2', $onus[0]['onu_number']);
+        $this->assertSame('gpon', $onus[0]['pon_type']);
+        $this->assertSame('{"name":"New location"}', $onus[0]['new_location']);
+        $this->assertSame('{"name":"Old location"}', $onus[0]['old_location']);
     }
 
     public function test_refresh_fetches_and_upserts_smartolt_onu_details(): void

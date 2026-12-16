@@ -101,6 +101,7 @@ class OnuController extends Controller
                 ->get([
                     'id',
                     'serial_number',
+                    'pon_type',
                     'onu_number',
                     'port',
                     'board',
@@ -108,6 +109,8 @@ class OnuController extends Controller
                     'onu_type_name',
                     'pon_description',
                     'last_seen_at',
+                    'new_location',
+                    'old_location',
                     'event_occurred_at',
                 ]),
         ]);

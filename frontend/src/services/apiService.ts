@@ -526,6 +526,134 @@ export const sitesApi = {
 };
 
 // Payments Endpoints
+export interface ReportCustomer {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  packageId: string;
+  status: 'active' | 'expired' | 'suspended' | 'blacklisted';
+  balance: number;
+}
+
+export interface FinancialReport {
+  revenue: {
+    total: number;
+    count: number;
+  };
+  expenses: {
+    total: number;
+    count: number;
+    by_category: Array<{
+      category: string;
+      total: number;
+      count: number;
+    }>;
+  };
+  expected_earnings: number;
+  balances: {
+    arrears: {
+      total: number;
+      count: number;
+      customers: ReportCustomer[];
+    };
+    surplus: {
+      total: number;
+      count: number;
+      customers: ReportCustomer[];
+    };
+  };
+  packages: Array<{
+    id: string;
+    name: string;
+    count: number;
+    percentage: number;
+    revenue: number;
+  }>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+const isReportCustomer = (value: unknown): value is ReportCustomer => {
+  if (!isRecord(value)) return false;
+
+  return typeof value.id === 'string'
+    && typeof value.firstName === 'string'
+    && typeof value.lastName === 'string'
+    && typeof value.phone === 'string'
+    && typeof value.packageId === 'string'
+    && ['active', 'expired', 'suspended', 'blacklisted'].includes(String(value.status))
+    && isFiniteNumber(value.balance);
+};
+
+const isFinancialReport = (value: unknown): value is FinancialReport => {
+  if (!isRecord(value)
+    || !isRecord(value.revenue)
+    || !isRecord(value.expenses)
+    || !isRecord(value.balances)
+    || !isRecord(value.balances.arrears)
+    || !isRecord(value.balances.surplus)
+    || !Array.isArray(value.expenses.by_category)
+    || !Array.isArray(value.balances.arrears.customers)
+    || !Array.isArray(value.balances.surplus.customers)
+    || !Array.isArray(value.packages)
+    || !isFiniteNumber(value.revenue.total)
+    || !isFiniteNumber(value.revenue.count)
+    || !isFiniteNumber(value.expenses.total)
+    || !isFiniteNumber(value.expenses.count)
+    || !isFiniteNumber(value.expected_earnings)
+    || !isFiniteNumber(value.balances.arrears.total)
+    || !isFiniteNumber(value.balances.arrears.count)
+    || !isFiniteNumber(value.balances.surplus.total)
+    || !isFiniteNumber(value.balances.surplus.count)) {
+    return false;
+  }
+
+  return value.expenses.by_category.every(category =>
+    isRecord(category)
+    && typeof category.category === 'string'
+    && isFiniteNumber(category.total)
+    && isFiniteNumber(category.count))
+    && value.balances.arrears.customers.every(isReportCustomer)
+    && value.balances.surplus.customers.every(isReportCustomer)
+    && value.packages.every(pkg =>
+      isRecord(pkg)
+      && typeof pkg.id === 'string'
+      && typeof pkg.name === 'string'
+      && isFiniteNumber(pkg.count)
+      && isFiniteNumber(pkg.percentage)
+      && isFiniteNumber(pkg.revenue));
+};
+
+export const reportsApi = {
+  getFinancialSummary: async (startDate: string, endDate: string): Promise<FinancialReport> => {
+    const response = await axiosInstance.get<unknown>('/reports/financial-summary', {
+      params: { start_date: startDate, end_date: endDate },
+    });
+    const contentType = response.headers['content-type'] ?? '';
+    if (typeof response.data === 'string' || contentType.includes('text/html')) {
+      throw new ApiError(
+        502,
+        'The financial report endpoint returned HTML instead of JSON. Deploy the backend report route or check the API URL.'
+      );
+    }
+
+    const payload = isRecord(response.data) && 'data' in response.data
+      ? response.data.data
+      : response.data;
+
+    if (!isFinancialReport(payload)) {
+      throw new ApiError(502, 'The server returned an invalid financial report.');
+    }
+
+    return payload;
+  },
+};
+
 export const paymentsApi = {
   getAll: async (page = 1, perPage = 15, status?: 'completed' | 'pending') => {
     const response = await axiosInstance.get('/payments', {
@@ -1022,6 +1150,7 @@ export interface OnuListResponse {
 export interface UnconfiguredOnu {
   id: number;
   serial_number: string | null;
+  pon_type: string | null;
   onu_number: string | null;
   port: number | null;
   board: number | null;
@@ -1029,6 +1158,8 @@ export interface UnconfiguredOnu {
   onu_type_name: string | null;
   pon_description: string | null;
   last_seen_at: string | null;
+  new_location: unknown;
+  old_location: unknown;
   event_occurred_at: string | null;
 }
 
