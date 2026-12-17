@@ -2,10 +2,12 @@
 
 namespace App\Jobs;
 
+use App\Exceptions\SmartOltRateLimitException;
 use App\Models\SmartOltWebhookEvent;
 use App\Services\OnuSignalReadingHandler;
 use App\Services\OnuStatusChangedHandler;
 use App\Services\OnuUpdatedHandler;
+use App\Services\MissingOnuDetailsHandler;
 use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -32,6 +34,7 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
         OnuStatusChangedHandler $onuStatusChangedHandler,
         OnuSignalReadingHandler $onuSignalReadingHandler,
         OnuUpdatedHandler $onuUpdatedHandler,
+        ?MissingOnuDetailsHandler $missingOnuDetailsHandler = null,
     ): void {
         $event = SmartOltWebhookEvent::findOrFail($this->eventId);
 
@@ -46,27 +49,37 @@ class ProcessSmartOltWebhookEvent implements ShouldQueue
             return;
         }
 
-        DB::transaction(function () use ($event, $unconfiguredOnuHandler, $onuStatusChangedHandler, $onuSignalReadingHandler, $onuUpdatedHandler): void {
-            if ($event->event_type === 'onu.unconfigured_detected') {
-                $unconfiguredOnuHandler->handle($event);
-            } elseif ($event->event_type === 'onu.status_changed') {
-                $onuStatusChangedHandler->handle($event);
-            } elseif ($event->event_type === 'onu.updated') {
-                $onuUpdatedHandler->handle($event);
-            } elseif (in_array($event->event_type, [
-                'onu.signal_reading',
-                'onu.rx1490_reading',
-                'onu.signal_changed',
-            ], true)) {
-                $onuSignalReadingHandler->handle($event);
-            }
+        try {
+            DB::transaction(function () use ($event, $unconfiguredOnuHandler, $onuStatusChangedHandler, $onuSignalReadingHandler, $onuUpdatedHandler): void {
+                if ($event->event_type === 'onu.unconfigured_detected') {
+                    $unconfiguredOnuHandler->handle($event);
+                } elseif ($event->event_type === 'onu.status_changed') {
+                    $onuStatusChangedHandler->handle($event);
+                } elseif ($event->event_type === 'onu.updated') {
+                    $onuUpdatedHandler->handle($event);
+                } elseif (in_array($event->event_type, [
+                    'onu.signal_reading',
+                    'onu.rx1490_reading',
+                    'onu.signal_changed',
+                ], true)) {
+                    $onuSignalReadingHandler->handle($event);
+                }
 
+                $event->forceFill([
+                    'processing_status' => 'processed',
+                    'processed_at' => now(),
+                    'error_message' => null,
+                ])->save();
+            });
+        } catch (SmartOltRateLimitException $exception) {
             $event->forceFill([
-                'processing_status' => 'processed',
-                'processed_at' => now(),
-                'error_message' => null,
+                'processing_status' => 'pending',
+                'processed_at' => null,
+                'error_message' => $exception->getMessage(),
             ])->save();
-        });
+
+            $this->release($exception->retryAfter);
+        }
     }
 
     public function failed(Throwable $exception): void

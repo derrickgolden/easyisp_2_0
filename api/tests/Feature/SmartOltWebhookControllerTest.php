@@ -12,6 +12,7 @@ use App\Services\UnconfiguredOnuDetectedHandler;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -180,6 +181,18 @@ class SmartOltWebhookControllerTest extends TestCase
     public function test_it_registers_unconfigured_onus_and_deduplicates_webhook_retries(): void
     {
         $this->withoutMiddleware();
+        Http::fake();
+
+        $organization = Organization::firstOrFail();
+        $organization->settings = [
+            'olt-gateway' => [
+                'provider' => 'smartolt',
+                'smartolt_api_url' => 'https://isp.smartolt.com',
+                'smartolt_api_token' => 'test-token',
+                'smartolt_webhook_secret' => $this->signingSecret,
+            ],
+        ];
+        $organization->save();
 
         $payload = [
             'type' => 'onu.unconfigured_detected',
@@ -232,6 +245,7 @@ class SmartOltWebhookControllerTest extends TestCase
             'processing_status' => 'processed',
         ]);
         $this->assertDatabaseCount('smartolt_unconfigured_onus', 1);
+        Http::assertNothingSent();
         $this->assertDatabaseHas('smartolt_unconfigured_onus', [
             'organization_id' => 1,
             'webhook_event_id' => 1,
@@ -247,6 +261,122 @@ class SmartOltWebhookControllerTest extends TestCase
             'onu_type_id' => 0,
             'onu_type_name' => 'F670LV9.0',
             'pon_description' => '',
+        ]);
+    }
+
+    public function test_it_fetches_and_persists_missing_onu_details_from_an_event(): void
+    {
+        $this->withoutMiddleware();
+
+        $organization = Organization::firstOrFail();
+        $organization->settings = [
+            'olt-gateway' => [
+                'provider' => 'smartolt',
+                'smartolt_api_url' => 'https://isp.smartolt.com',
+                'smartolt_api_token' => 'test-token',
+                'smartolt_webhook_secret' => $this->signingSecret,
+            ],
+        ];
+        $organization->save();
+
+        Http::fake([
+            'https://isp.smartolt.com/api/onu/get_onu_details/external-123' => Http::response([
+                'status' => true,
+                'onu' => [
+                    'unique_external_id' => 'external-123',
+                    'sn' => 'RTEGC5EB2F41',
+                    'name' => 'Fetched ONU',
+                    'status' => 'Online',
+                    'onu' => '4',
+                ],
+            ]),
+        ]);
+
+        $payload = [
+            'type' => 'onu.status_changed',
+            'timestamp' => '2026-12-08T14:26:55Z',
+            'data' => [
+                'onus' => [[
+                    'unique_external_id' => 'external-123',
+                    'sn' => 'RTEGC5EB2F41',
+                    'status' => 'Online',
+                    'last_status_change' => '2026-12-08T14:26:55Z',
+                ]],
+            ],
+        ];
+
+        $this->postSignedEvent($payload, 'missing-onu-details-event')->assertOk();
+
+        $event = SmartOltWebhookEvent::where('event_id', 'missing-onu-details-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_onus', [
+            'organization_id' => 1,
+            'unique_external_id' => 'external-123',
+            'sn' => 'RTEGC5EB2F41',
+            'name' => 'Fetched ONU',
+            'status' => 'Online',
+        ]);
+        Http::assertSent(fn ($request) => $request->url() === 'https://isp.smartolt.com/api/onu/get_onu_details/external-123');
+    }
+
+    public function test_it_releases_missing_onu_enrichment_when_smartolt_returns_429(): void
+    {
+        $this->withoutMiddleware();
+
+        $organization = Organization::firstOrFail();
+        $organization->settings = [
+            'olt-gateway' => [
+                'provider' => 'smartolt',
+                'smartolt_api_url' => 'https://isp.smartolt.com',
+                'smartolt_api_token' => 'test-token',
+                'smartolt_webhook_secret' => $this->signingSecret,
+            ],
+        ];
+        $organization->save();
+
+        Http::fake([
+            'https://isp.smartolt.com/api/onu/get_onu_details/external-429' => Http::response(
+                ['status' => false],
+                429,
+                ['Retry-After' => '125'],
+            ),
+        ]);
+
+        $payload = [
+            'type' => 'onu.status_changed',
+            'timestamp' => '2026-12-08T14:26:55Z',
+            'data' => [
+                'onus' => [[
+                    'unique_external_id' => 'external-429',
+                    'status' => 'Online',
+                ]],
+            ],
+        ];
+
+        $this->postSignedEvent($payload, 'rate-limited-onu-details-event')->assertOk();
+
+        $event = SmartOltWebhookEvent::where('event_id', 'rate-limited-onu-details-event')->firstOrFail();
+        (new ProcessSmartOltWebhookEvent($event->id))->handle(
+            app(UnconfiguredOnuDetectedHandler::class),
+            app(OnuStatusChangedHandler::class),
+            app(OnuSignalReadingHandler::class),
+            app(OnuUpdatedHandler::class),
+        );
+
+        $this->assertDatabaseHas('smartolt_webhook_events', [
+            'event_id' => 'rate-limited-onu-details-event',
+            'processing_status' => 'pending',
+            'processed_at' => null,
+        ]);
+        $this->assertDatabaseMissing('smartolt_onus', [
+            'organization_id' => 1,
+            'unique_external_id' => 'external-429',
         ]);
     }
 

@@ -11,6 +11,8 @@ use Illuminate\Validation\ValidationException;
 
 class OnuSignalReadingHandler
 {
+    public function __construct(private MissingOnuDetailsHandler $missingOnuDetailsHandler) {}
+
     public function handle(SmartOltWebhookEvent $event): void
     {
         $payload = $event->payload ?? [];
@@ -66,6 +68,15 @@ class OnuSignalReadingHandler
                 $storedOnu = DB::table('smartolt_onus')
                     ->where('organization_id', $event->organization_id)
                     ->where('sn', $serialNumber)
+                    ->lockForUpdate()
+                    ->first(['id', 'signal_updated_at']);
+            }
+
+            if ($storedOnu === null && $externalId !== null) {
+                $this->missingOnuDetailsHandler->ensureForOnu($event, $onu);
+                $storedOnu = DB::table('smartolt_onus')
+                    ->where('organization_id', $event->organization_id)
+                    ->where('unique_external_id', $externalId)
                     ->lockForUpdate()
                     ->first(['id', 'signal_updated_at']);
             }
